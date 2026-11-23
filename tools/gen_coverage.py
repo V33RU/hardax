@@ -67,6 +67,22 @@ METHODS = [
     ("Loaded kernel modules (/proc/modules)", r"/proc/modules"),
 ]
 
+# Moved out of README.md when it was cut back to Overview, Installation, Usage
+# and Roadmap. These are claims the tool deliberately does not make, so they
+# belong with the coverage statement rather than being dropped.
+OUT_OF_SCOPE = [
+    ("Boot ROM and first-stage bootloader vulnerabilities", "Silicon analysis"),
+    ("Fault injection (voltage, clock, EM glitching)", "Hardware lab"),
+    ("Power, EM and timing side channels", "Hardware lab"),
+    ("Chip-off, eMMC/UFS extraction, cold-boot attacks", "Physical forensics"),
+    ("TEE internals: Trusted Applications, secure-world IPC, SMC, EL3",
+     "Secure-world access"),
+    ("Baseband and peripheral firmware authenticity", "Firmware extraction"),
+    ("GPU shader compilers and command parsers", "Fuzzing harness"),
+    ("Binder, ioctl, parser and protocol fuzzing", "Fuzzing harness"),
+    ("Source review, SAST, SBOM, build provenance", "Source and CI access"),
+]
+
 ENFORCED = [
     ("A probe that cannot measure must emit an unmeasured token, not empty output",
      ["test_cannot_determine_tokens_have_an_unmeasured_branch"]),
@@ -101,7 +117,7 @@ ENFORCED = [
     ("Counts quoted in `README.md` must match the bundle",
      ["test_readme_badge_counts_match_reality",
       "test_readme_prose_check_counts_match_reality",
-      "test_readme_category_table_counts_match_reality"]),
+      "test_category_table_counts_match_reality"]),
 ]
 
 GAPS = [
@@ -284,6 +300,27 @@ def build():
     w("|---|---|")
     for name, state in GAPS:
         w("| %s | %s |" % (name, state))
+    w("")
+    w("---")
+    w("")
+    w("## Out of scope")
+    w("")
+    w("HARDAX audits device configuration over a shell transport (ADB, SSH,")
+    w("UART). Some parts of a complete Android security assessment are not")
+    w("reachable from that position and are deliberately not claimed. They")
+    w("need a different tool class.")
+    w("")
+    w("| Out of scope | Needs |")
+    w("|---|---|")
+    for item, needs in OUT_OF_SCOPE:
+        w("| %s | %s |" % (item, needs))
+    w("")
+    w("There is also a hard platform limit: there is no shell path to the")
+    w("Keystore attestation API. HARDAX cannot generate an attested key, so it")
+    w("cannot parse a real KeyDescription, read RootOfTrust from a certificate,")
+    w("or verify an attestation chain. It reads the underlying properties the")
+    w("secure hardware would report instead. Attestation chain validation")
+    w("belongs on a backend, not on the device being audited.")
     w("")
     w("---")
     w("")

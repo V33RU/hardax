@@ -120,26 +120,53 @@ def test_no_two_checks_scan_the_same_name_set():
     assert not dups, "checks scanning an identical path+name set:\n  " + "\n  ".join(dups)
 
 
-def test_readme_category_table_counts_match_reality():
-    """The total was pinned but the per-category table was not, so the README
-    shipped a category table summing to 816 while the bundle had 855. Nine of
-    the 29 rows were stale. Every row is pinned here.
+def test_category_table_counts_match_reality():
+    """Every category in the bundle appears in COVERAGE.md with the right count.
+
+    This table used to live in the README, hand-maintained, and drifted to a
+    total of 816 while the bundle had 855, with 9 of 29 rows stale. The README
+    was later cut back to Overview, Installation, Usage and Roadmap, so the
+    table now lives only in the generated COVERAGE.md.
+
+    That makes this a different guard from
+    test_committed_doc_matches_the_generator, which regenerates the doc and
+    compares. Regeneration cannot catch a category missing from the
+    generator's own display-name map, because both sides of that comparison
+    run the same code: `NICE.get(cat, cat)` falls back to the raw key, so a
+    new category would silently appear as SOME_RAW_KEY in a table of prose
+    names. This checks the doc against the bundle instead.
     """
-    import re, collections, os
+    import collections
+    import importlib.util
     from conftest import load_all_checks
+
     real = collections.Counter(c["category"] for c in load_all_checks())
-    readme = os.path.join(REPO_ROOT, "README.md")
-    rows = re.findall(r"^\| \*\*([A-Z_]+)\*\* \| (\d+) \|",
-                      open(readme, encoding="utf-8").read(), re.M)
-    assert rows, "category table not found in " + readme
-    wrong = ["%s: README %s, bundle %d" % (c, n, real.get(c, 0))
-             for c, n in rows if real.get(c) != int(n)]
-    assert not wrong, "stale category counts in README.md: " + "; ".join(wrong)
-    listed = {c for c, _ in rows}
-    assert listed == set(real), (
-        "category table and bundle disagree on which categories exist: "
-        "only in README %s, only in bundle %s"
-        % (sorted(listed - set(real)), sorted(set(real) - listed)))
+    gen = os.path.join(REPO_ROOT, "tools", "gen_coverage.py")
+    spec = importlib.util.spec_from_file_location("gen_coverage_names", gen)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    missing = sorted(set(real) - set(mod.NICE))
+    assert not missing, (
+        "categories with no display name in tools/gen_coverage.py NICE, which "
+        "would print as a raw key: %s" % missing)
+
+    doc = open(os.path.join(REPO_ROOT, "COVERAGE.md"), encoding="utf-8").read()
+    rows = re.findall(r"^\| ([A-Za-z][^|]*?) \| (\d+) \| \d+ \| \d+ \|$",
+                      doc, re.M)
+    assert rows, "category table not found in COVERAGE.md"
+    by_name = {name.strip(): int(n) for name, n in rows}
+
+    wrong = []
+    for cat, n in sorted(real.items()):
+        name = mod.NICE[cat]
+        if by_name.get(name) != n:
+            wrong.append("%s (%s): doc %s, bundle %d"
+                         % (cat, name, by_name.get(name), n))
+    assert not wrong, "stale category counts in COVERAGE.md: " + "; ".join(wrong)
+
+    extra = sorted(set(by_name) - {mod.NICE[c] for c in real})
+    assert not extra, "COVERAGE.md lists categories the bundle does not have: %s" % extra
 
 
 def test_no_shadowed_helpers_within_a_test_file():

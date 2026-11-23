@@ -170,6 +170,34 @@ with fewer checks.
 
 ---
 
+## Out of scope
+
+HARDAX audits device configuration over a shell transport (ADB, SSH,
+UART). Some parts of a complete Android security assessment are not
+reachable from that position and are deliberately not claimed. They
+need a different tool class.
+
+| Out of scope | Needs |
+|---|---|
+| Boot ROM and first-stage bootloader vulnerabilities | Silicon analysis |
+| Fault injection (voltage, clock, EM glitching) | Hardware lab |
+| Power, EM and timing side channels | Hardware lab |
+| Chip-off, eMMC/UFS extraction, cold-boot attacks | Physical forensics |
+| TEE internals: Trusted Applications, secure-world IPC, SMC, EL3 | Secure-world access |
+| Baseband and peripheral firmware authenticity | Firmware extraction |
+| GPU shader compilers and command parsers | Fuzzing harness |
+| Binder, ioctl, parser and protocol fuzzing | Fuzzing harness |
+| Source review, SAST, SBOM, build provenance | Source and CI access |
+
+There is also a hard platform limit: there is no shell path to the
+Keystore attestation API. HARDAX cannot generate an attested key, so it
+cannot parse a real KeyDescription, read RootOfTrust from a certificate,
+or verify an attestation chain. It reads the underlying properties the
+secure hardware would report instead. Attestation chain validation
+belongs on a backend, not on the device being audited.
+
+---
+
 ## Adding a check
 
 A check is a JSON object. No Python is involved.
@@ -211,7 +239,7 @@ These run against the whole bundle on every commit.
 | Every check must carry remediation text | `test_every_check_has_remediation_text` |
 | No em dashes anywhere in check text | `test_no_em_dashes_in_check_text` |
 | Every `safe_pattern` must compile | `test_all_safe_patterns_compile` |
-| Counts quoted in `README.md` must match the bundle | `test_readme_badge_counts_match_reality`, `test_readme_prose_check_counts_match_reality`, `test_readme_category_table_counts_match_reality` |
+| Counts quoted in `README.md` must match the bundle | `test_readme_badge_counts_match_reality`, `test_readme_prose_check_counts_match_reality`, `test_category_table_counts_match_reality` |
 
 ### Design rules, enforced per case
 
