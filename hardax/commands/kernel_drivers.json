@@ -38,11 +38,11 @@
       "id": "KDRV-GPU-001",
       "category": "KERNEL_DRIVERS",
       "label": "GPU Device Node Permissions",
-      "command": "N=$(ls -d /dev/kgsl-3d0 /dev/mali0 /dev/dri/card0 /dev/dri/renderD128 2>/dev/null | tr '\\n' ' '); if [ -z \"$N\" ]; then echo NO_GPU_NODE; else ls -l $N 2>/dev/null | awk '{print $1\" \"$3\":\"$4\" \"$NF}'; fi",
+      "command": "N=$(ls -d /dev/kgsl-3d0 /dev/kgsl-2d0 /dev/mali0 /dev/mali /dev/pvrsrvkm /dev/pvr_sync /dev/galcore /dev/ump /dev/dri/card0 /dev/dri/card1 /dev/dri/renderD128 /dev/dri/renderD129 2>/dev/null | tr '\\n' ' '); if [ -z \"$N\" ]; then echo NO_GPU_NODE; else ls -l $N 2>/dev/null | awk '{print $1\" \"$3\":\"$4\" \"$NF}'; fi",
       "safe_pattern": ".",
       "level": "info",
       "empty_is_safe": false,
-      "description": "Reports the ownership and permissions of the GPU device nodes. The GPU driver is one of the largest ioctl surfaces reachable from an unprivileged app, because every app that renders must be able to open it, and it has a long CVE history across Adreno (kgsl), Mali and the DRM render nodes. App access is required for normal operation, so this is an inventory for review rather than a pass or fail; what matters is that the node is confined by SELinux and that the kernel carries current patches.",
+      "description": "Reports the ownership and permissions of the GPU device nodes. The GPU driver is one of the largest ioctl surfaces reachable from an unprivileged app, because every app that renders must be able to open it, and it has a long CVE history across Adreno (kgsl), Mali and the DRM render nodes. App access is required for normal operation, so this is an inventory for review rather than a pass or fail; what matters is that the node is confined by SELinux and that the kernel carries current patches. The node list is a candidate set rather than one name per vendor, because the node a given SoC exposes is not discoverable from a property: Adreno uses kgsl, Mali uses mali0, Imagination PowerVR uses pvrsrvkm, Vivante uses galcore, and a device may expose only the DRM card or render node. Imagination parts were previously absent from this list, so an Imagination-GPU device reported NO_GPU_NODE while its GPU node sat unexamined, and PowerVR carried 46 CVEs across the 2026 Android bulletins, the largest vendor cluster after the framework itself. A name that does not exist on a device costs nothing because ls skips it, so the list errs toward breadth.",
       "remediation": "Confirm the GPU driver is current against the SoC vendor advisories, and that SELinux confines the node to app and system domains rather than leaving it globally reachable."
     },
     {
@@ -150,6 +150,20 @@
       "remediation": "Build the kernel with CONFIG_TIPC unset. Android has no component that opens an AF_TIPC socket, so removing the option eliminates the surface rather than patching one bug inside it. If the module must ship, blacklist it so an unprivileged socket call cannot autoload it, and confirm SELinux denies the socket class to app and vendor domains.",
       "why": "A cluster-messaging protocol with no Android consumer, carrying a critical remote code execution issue reachable with no user interaction.",
       "risk_if_fail": "Remote code execution in kernel context from the network, with no user interaction."
+    },
+    {
+      "id": "KDRV-HYPNODE-001",
+      "category": "KERNEL_DRIVERS",
+      "label": "Hypervisor Guest Control Node Permissions",
+      "command": "C=\"/dev/kvm /dev/gzvm /dev/gunyah /dev/hvc0\"; N=$(ls -d $C 2>/dev/null | tr \"\\n\" \" \"); P=$(getprop ro.boot.hypervisor.protected_vm.supported 2>/dev/null); V=$(getprop ro.boot.hypervisor.vm.supported 2>/dev/null); if [ -z \"$N\" ]; then if ls -d $C 2>&1 | grep -qi \"permission denied\"; then echo \"UNMEASURED hypervisor node present but not listable from this shell\"; exit 0; fi; echo \"hyp_node=NONE vm_supported=${V:-unset} protected_vm=${P:-unset}\"; exit 0; fi; W=\"\"; G=\"\"; for f in $N; do M=$(ls -l \"$f\" 2>/dev/null | awk \"{print \\$1}\"); case \"$M\" in ????????w*) W=\"$W $f($M)\";; ?????w*) G=\"$G $f($M)\";; esac; done; if [ -n \"$W\" ]; then echo \"hyp_node=WORLD_WRITABLE$W\"; exit 0; fi; if [ -n \"$G\" ]; then echo \"hyp_node=GROUP_WRITABLE$G\"; exit 0; fi; echo \"hyp_node=RESTRICTED nodes=$N vm_supported=${V:-unset} protected_vm=${P:-unset}\"",
+      "safe_pattern": "^(hyp_node=(NONE|RESTRICTED)|UNMEASURED)",
+      "level": "warning",
+      "empty_is_safe": false,
+      "null_is_safe": false,
+      "description": "Reports which hypervisor guest-control device nodes exist and who may write them. Creating a guest is how an unprivileged process reaches hypervisor code, so the node permission is the configuration that decides whether the surface is open. Across the 2026 Android bulletins the hypervisor is the largest kernel cluster: 22 CVEs under the pKVM and Protected Kernel-Based Virtual Machine subcomponents, plus 7 under MediaTek geniezone, which is the same surface from a second vendor. The node list is a candidate set because the node depends on the hypervisor the SoC ships: /dev/kvm for pKVM under the Android Virtualization Framework, /dev/gzvm for MediaTek GenieZone, /dev/gunyah for the Qualcomm hypervisor. Both the gzvm and pvrsrvkm style names are taken from vendor driver and VMM sources rather than from a device, so they are candidates, and a name that does not exist costs nothing because ls skips it. This scores the node permission only. BOOT-PKVM-001 already reports the ro.boot.hypervisor properties, so those are printed here as context and are not what the verdict depends on, which keeps one misconfiguration from producing two findings. A node that exists but cannot be listed is reported as unmeasured rather than as absent, because a denied read is not an answer.",
+      "remediation": "On a device that does not run guests, build without the hypervisor guest driver so no node is created. Where virtualization is used, confirm the node is writable only by the virtualization service domain and that SELinux denies it to app domains; a world- or group-writable guest-control node lets any process in that group create a guest and reach hypervisor code.",
+      "why": "Guest creation is the entry point to hypervisor code, and the hypervisor is the largest kernel CVE cluster in the 2026 bulletins across two SoC vendors.",
+      "risk_if_fail": "An unprivileged process can create a guest and reach hypervisor code, escaping the kernel's own boundary."
     }
   ]
 }

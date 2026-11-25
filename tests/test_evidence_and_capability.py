@@ -1797,3 +1797,116 @@ def test_tipc_clean_when_protocol_list_has_other_entries(tmp_path):
         config="# CONFIG_TIPC is not set\n")
     assert safe, out
     assert "tipc=DISABLED" in out, out
+
+
+# ---------------------------------------------------------------------------
+# Hypervisor guest-control node, and the widened GPU node list
+#
+# The hypervisor is the largest kernel cluster in the 2026 Android bulletins:
+# 22 CVEs under pKVM / Protected Kernel-Based Virtual Machine plus 7 under
+# MediaTek geniezone. Creating a guest is how an unprivileged process reaches
+# hypervisor code, so the node permission is the lever.
+# ---------------------------------------------------------------------------
+
+HYP_CHECK = "Hypervisor Guest Control Node Permissions"
+GPU_CHECK = "GPU Device Node Permissions"
+
+
+def _run_nodes(tmp_path, label, nodes):
+    """nodes: {name: octal mode} planted under <root>/dev."""
+    _skip_without_posix_shell()
+    sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
+    from test_denied_device import reroot
+    chk = _overlay_check(label)
+    root = tmp_path / ("nodes_" + str(abs(hash(tuple(sorted(nodes.items()))))))
+    (root / "dev" / "dri").mkdir(parents=True, exist_ok=True)
+    for name, mode in nodes.items():
+        p = root / "dev" / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("")
+        os.chmod(str(p), mode)
+    out = subprocess.run(["sh", "-c", reroot(chk["command"], str(root))],
+                         capture_output=True, text=True).stdout.strip()
+    return out, bool(re.search(chk["safe_pattern"], out, re.M))
+
+
+def test_no_hypervisor_node_reads_clean(tmp_path):
+    out, safe = _run_nodes(tmp_path, HYP_CHECK, {})
+    assert safe, out
+    assert "hyp_node=NONE" in out, out
+
+
+@pytest.mark.parametrize("node", ["kvm", "gzvm", "gunyah"])
+def test_restricted_hypervisor_node_reads_clean(tmp_path, node):
+    """The node existing is not the finding. Who can write it is."""
+    out, safe = _run_nodes(tmp_path, HYP_CHECK, {node: 0o600})
+    assert safe, out
+    assert "hyp_node=RESTRICTED" in out, out
+
+
+@pytest.mark.parametrize("node,mode,verdict", [
+    ("kvm",  0o660, "GROUP_WRITABLE"),
+    ("kvm",  0o666, "WORLD_WRITABLE"),
+    ("kvm",  0o606, "WORLD_WRITABLE"),
+    ("gzvm", 0o660, "GROUP_WRITABLE"),
+    ("gzvm", 0o666, "WORLD_WRITABLE"),
+])
+def test_writable_hypervisor_node_is_a_finding(tmp_path, node, mode, verdict):
+    """Mode-string positions, which the first version of this check got wrong.
+
+    `ls -l` prints type plus nine permission characters, so group write is
+    character 6 and other write is character 9. The original patterns looked
+    for the pair "rw" at 6 and 7, which never matches -rw-rw---- because
+    character 7 is the group execute bit. A group-writable guest-control node
+    therefore reported RESTRICTED. The 0606 case is here because a node can be
+    world-writable without being group-writable, and a pattern anchored on the
+    group bits alone would miss it.
+    """
+    out, safe = _run_nodes(tmp_path, HYP_CHECK, {node: mode})
+    assert not safe, out
+    assert verdict in out, out
+
+
+def test_hypervisor_check_does_not_score_the_boot_properties():
+    """BOOT-PKVM-001 owns ro.boot.hypervisor.*; this owns the node permission.
+
+    The properties are printed here as context so the reader can tell a
+    virtualization-enabled device from one where the node is vestigial, but the
+    verdict must not depend on them or one misconfiguration yields two
+    findings.
+    """
+    hyp = _overlay_check(HYP_CHECK)
+    pkvm = _overlay_check("Protected KVM / AVF Support (pKVM)")
+    assert "ro.boot.hypervisor" in hyp["command"]
+    assert "ro.boot.hypervisor" in pkvm["command"]
+    # the property value can never flip this check's verdict
+    for verdict in ("hyp_node=NONE", "hyp_node=RESTRICTED"):
+        assert re.search(hyp["safe_pattern"], verdict)
+    for verdict in ("hyp_node=WORLD_WRITABLE /dev/kvm(-rw-rw-rw-)",
+                    "hyp_node=GROUP_WRITABLE /dev/kvm(-rw-rw----)"):
+        assert not re.search(hyp["safe_pattern"], verdict)
+    assert pkvm["level"] == "info"
+
+
+def test_gpu_node_list_covers_every_major_vendor():
+    """Imagination was missing, so a PowerVR device reported NO_GPU_NODE.
+
+    PowerVR carried 46 CVEs across the 2026 Android bulletins, the largest
+    vendor cluster after the framework. The node a given SoC exposes cannot be
+    discovered from a property, so the list is a candidate set and a name that
+    does not exist costs nothing because ls skips it.
+    """
+    cmd = _overlay_check(GPU_CHECK)["command"]
+    for node in ("/dev/kgsl-3d0",       # Adreno
+                 "/dev/mali0",          # Mali
+                 "/dev/pvrsrvkm",       # Imagination PowerVR
+                 "/dev/galcore",        # Vivante
+                 "/dev/dri/card0",      # DRM primary
+                 "/dev/dri/renderD128"):  # DRM render
+        assert node in cmd, node
+
+
+def test_gpu_node_check_reports_permissions_not_just_presence(tmp_path):
+    out, _ = _run_nodes(tmp_path, GPU_CHECK, {"pvrsrvkm": 0o666})
+    assert "pvrsrvkm" in out, out
+    assert "rw" in out, out
