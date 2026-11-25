@@ -2203,3 +2203,89 @@ def test_node_baseline_reports_which_node_was_loosened(tmp_path):
     """A verdict with no path in it cannot be acted on by a vendor."""
     out, _ = _run_nodes(tmp_path, NODEBASE_CHECK, {"tun": 0o666})
     assert "tun" in out, out
+
+
+# ---------------------------------------------------------------------------
+# The world-writable node inventory's exclusion list
+#
+# KDRV-DEVPERM-001 excludes the nodes that are world-writable by design. That
+# list has to agree with AOSP's ueventd.rc, or the inventory either hides a
+# vendor deviation or fills with platform defaults and pushes real entries past
+# its fifteen-entry cut. A char device cannot be created without CAP_MKNOD, so
+# the find predicate is not fixture-plantable and the exclusion regex is driven
+# directly, which is the part that encodes the baseline.
+# ---------------------------------------------------------------------------
+
+DEVPERM_CHECK = "World-Writable Device Nodes (Non-Standard)"
+
+
+def _devperm_filter(paths):
+    """Feed candidate paths through the check's own exclusion pipeline."""
+    _skip_without_posix_shell()
+    cmd = _overlay_check(DEVPERM_CHECK)["command"]
+    grep = cmd.split("|", 1)[1].strip()          # drop the find, keep grep|head
+    out = subprocess.run(["sh", "-c", grep], input="\n".join(paths) + "\n",
+                         capture_output=True, text=True).stdout
+    return {l.strip() for l in out.splitlines() if l.strip()}
+
+
+# Straight from system/core/rootdir/ueventd.rc: 0666, or 0222 for pmsg0.
+AOSP_WORLD_WRITABLE_NODES = [
+    "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom",
+    "/dev/tty", "/dev/ptmx", "/dev/ashmem", "/dev/binder", "/dev/hwbinder",
+    "/dev/vndbinder", "/dev/vfio/vfio", "/dev/dri/card0",
+    "/dev/dri/renderD128", "/dev/kvm", "/dev/vhost-vsock", "/dev/pmsg0",
+]
+
+# Every app that renders must open one of these, so world-writable is correct
+# on a working device. KDRV-GPU-001 reports their modes instead.
+VENDOR_GPU_NODES = [
+    "/dev/kgsl-3d0", "/dev/kgsl-2d0", "/dev/mali0", "/dev/pvrsrvkm",
+    "/dev/pvr_sync", "/dev/galcore", "/dev/ump",
+]
+
+
+@pytest.mark.parametrize("node", AOSP_WORLD_WRITABLE_NODES)
+def test_inventory_excludes_nodes_aosp_ships_world_writable(node):
+    """Finding these is finding the platform default, not a deviation."""
+    assert _devperm_filter([node]) == set(), node
+
+
+@pytest.mark.parametrize("node", VENDOR_GPU_NODES)
+def test_inventory_excludes_every_vendor_gpu_node(node):
+    """Excluding Adreno and Mali but not Imagination or Vivante filled this
+    inventory with expected nodes on those parts, and the cut is fifteen
+    entries, so expected nodes push real ones out of the report."""
+    assert _devperm_filter([node]) == set(), node
+
+
+@pytest.mark.parametrize("node", [
+    "/dev/uinput",          # ueventd.rc: 0660 uhid uhid
+    "/dev/uhid",            # ueventd.rc: 0660 uhid uhid
+    "/dev/hidraw0",         # ueventd.rc: 0660 system system
+    "/dev/snd/pcmC0D0p",    # ueventd.rc: 0660 system audio
+    "/dev/input/event0",    # ueventd.rc: 0660 root input
+    "/dev/tty0",            # ueventd.rc: 0660 root system
+    "/dev/mtk_disp",        # vendor node with no baseline at all
+    "/dev/kgsl_sync",       # not the GPU node itself
+])
+def test_inventory_shows_nodes_with_a_restricted_baseline(node):
+    """These were excluded before, which hid a real vendor deviation.
+
+    /dev/uinput and /dev/snd/* are 0660 in ueventd.rc, so on a correctly
+    configured device they never reach this inventory anyway and excluding them
+    bought nothing, while on a device where a vendor loosened them they are
+    exactly what it should show. /dev/tty0 is 0660 in AOSP even though /dev/tty
+    is 0666, so a mode pattern covering tty plus any digits was wrong.
+    """
+    assert _devperm_filter([node]) == {node}, node
+
+
+def test_inventory_and_the_scoring_checks_do_not_disagree():
+    """The nodes this inventory now shows are the ones with a published
+    baseline, and those are scored by the two checks that own them. The
+    inventory never fails, so this is additive rather than duplicative."""
+    assert _overlay_check(DEVPERM_CHECK)["level"] == "info"
+    assert _overlay_check(DEVPERM_CHECK)["safe_pattern"] == "."
+    assert _overlay_check(HID_CHECK)["level"] == "warning"
+    assert _overlay_check(NODEBASE_CHECK)["level"] == "warning"
