@@ -1844,47 +1844,55 @@ def test_restricted_hypervisor_node_reads_clean(tmp_path, node):
     assert "hyp_node=RESTRICTED" in out, out
 
 
-@pytest.mark.parametrize("node,mode,verdict", [
-    ("kvm",  0o660, "GROUP_WRITABLE"),
-    ("kvm",  0o666, "WORLD_WRITABLE"),
-    ("kvm",  0o606, "WORLD_WRITABLE"),
-    ("gzvm", 0o660, "GROUP_WRITABLE"),
-    ("gzvm", 0o666, "WORLD_WRITABLE"),
+@pytest.mark.parametrize("node,mode", [
+    ("kvm",  0o660),
+    ("kvm",  0o666),
+    ("kvm",  0o606),
+    ("gzvm", 0o666),
 ])
-def test_writable_hypervisor_node_is_a_finding(tmp_path, node, mode, verdict):
-    """Mode-string positions, which the first version of this check got wrong.
+def test_writable_hypervisor_node_is_reported_but_not_failed(tmp_path, node, mode):
+    """The mode is reported for review. It must not be scored as a defect.
 
-    `ls -l` prints type plus nine permission characters, so group write is
-    character 6 and other write is character 9. The original patterns looked
-    for the pair "rw" at 6 and 7, which never matches -rw-rw---- because
-    character 7 is the group execute bit. A group-writable guest-control node
-    therefore reported RESTRICTED. The 0606 case is here because a node can be
-    world-writable without being group-writable, and a pattern anchored on the
-    group bits alone would miss it.
+    The first version of this check failed on a world-writable guest-control
+    node. That was wrong, and wrong on every stock device rather than at the
+    margin: AOSP's own system/core/rootdir/ueventd.rc sets
+
+        /dev/kvm                  0666   root       root
+
+    because the Android Virtualization Framework is designed so that any app
+    may ask to create a guest, with SELinux rather than the file mode deciding
+    which domains may open the node. A check that fails on that reports a
+    finding on every AVF-capable device, which is the fire-on-every-device
+    defect this project treats as a bug in the check.
+
+    The node and its mode are still printed, because which hypervisor a device
+    exposes and who owns the node is real review material; the level is info
+    so it cannot produce a finding.
     """
     out, safe = _run_nodes(tmp_path, HYP_CHECK, {node: mode})
-    assert not safe, out
-    assert verdict in out, out
+    assert safe, out
+    assert node in out, out
+    assert _overlay_check(HYP_CHECK)["level"] == "info"
+
+
+def test_hypervisor_node_mode_is_still_visible_in_the_report(tmp_path):
+    """Demoting to info must not silently drop the evidence."""
+    out, _ = _run_nodes(tmp_path, HYP_CHECK, {"kvm": 0o666})
+    assert "-rw-rw-rw-" in out, out
 
 
 def test_hypervisor_check_does_not_score_the_boot_properties():
-    """BOOT-PKVM-001 owns ro.boot.hypervisor.*; this owns the node permission.
+    """BOOT-PKVM-001 owns ro.boot.hypervisor.*; this reports the node.
 
     The properties are printed here as context so the reader can tell a
     virtualization-enabled device from one where the node is vestigial, but the
-    verdict must not depend on them or one misconfiguration yields two
-    findings.
+    verdict must not depend on them or one configuration yields two findings.
     """
     hyp = _overlay_check(HYP_CHECK)
     pkvm = _overlay_check("Protected KVM / AVF Support (pKVM)")
     assert "ro.boot.hypervisor" in hyp["command"]
     assert "ro.boot.hypervisor" in pkvm["command"]
-    # the property value can never flip this check's verdict
-    for verdict in ("hyp_node=NONE", "hyp_node=RESTRICTED"):
-        assert re.search(hyp["safe_pattern"], verdict)
-    for verdict in ("hyp_node=WORLD_WRITABLE /dev/kvm(-rw-rw-rw-)",
-                    "hyp_node=GROUP_WRITABLE /dev/kvm(-rw-rw----)"):
-        assert not re.search(hyp["safe_pattern"], verdict)
+    assert hyp["level"] == "info"
     assert pkvm["level"] == "info"
 
 
@@ -1910,3 +1918,288 @@ def test_gpu_node_check_reports_permissions_not_just_presence(tmp_path):
     out, _ = _run_nodes(tmp_path, GPU_CHECK, {"pvrsrvkm": 0o666})
     assert "pvrsrvkm" in out, out
     assert "rw" in out, out
+
+
+# ---------------------------------------------------------------------------
+# HID user-space nodes, IOMMU DMA translation, and the AOSP node mode baseline
+#
+# These three come out of the same pass over the 2026 bulletins, and all three
+# rest on one primary source for what the platform's own defaults are:
+# system/core/rootdir/ueventd.rc in AOSP, which publishes a mode, user and
+# group for every node the platform creates. That file is what makes a node
+# mode scoreable at all. It splits the nodes into two sets: ones AOSP makes
+# world-writable on purpose because every app needs them (null, zero, ptmx,
+# the binder family, /dev/dri/*, /dev/kvm, /dev/vhost-vsock), and ones it
+# deliberately confines to a group. Only a departure from the second set is a
+# finding.
+# ---------------------------------------------------------------------------
+
+HID_CHECK = "HID User-Space Device Node Permissions"
+IOMMU_CHECK = "IOMMU DMA Translation Enforcement"
+NODEBASE_CHECK = "AOSP Device Node Mode Baseline"
+
+# Verbatim from AOSP system/core/rootdir/ueventd.rc. The modes this test suite
+# asserts on are these, not a recollection of them.
+AOSP_UEVENTD = {
+    "/dev/uhid": 0o660, "/dev/uinput": 0o660, "/dev/hidraw*": 0o660,
+    "/dev/input/*": 0o660, "/dev/snd/*": 0o660, "/dev/graphics/*": 0o660,
+    "/dev/tun": 0o660, "/dev/ppp": 0o660, "/dev/rtc0": 0o640,
+    "/dev/hw_random": 0o400, "/dev/dma_heap/system": 0o444,
+    "/dev/bus/usb/*": 0o660, "/dev/tty0": 0o660,
+    # world-writable in AOSP by design, so never a finding
+    "/dev/kvm": 0o666, "/dev/vhost-vsock": 0o666, "/dev/dri/*": 0o666,
+    "/dev/binder": 0o666, "/dev/null": 0o666,
+}
+
+
+def _run_cfg(tmp_path, label, config=None, cmdline=None, groups=None, tag=""):
+    """Run a check against a root carrying a boot config, cmdline and groups."""
+    _skip_without_posix_shell()
+    import platform as _platform
+    sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
+    from test_denied_device import reroot
+    chk = _overlay_check(label)
+    root = tmp_path / ("cfg_" + (tag or str(abs(hash((config, cmdline, groups))))))
+    root.mkdir(parents=True, exist_ok=True)
+    if config is not None:
+        (root / "boot").mkdir(parents=True, exist_ok=True)
+        (root / "boot" / ("config-" + _platform.release())).write_text(config)
+    if cmdline is not None:
+        (root / "proc").mkdir(parents=True, exist_ok=True)
+        (root / "proc" / "cmdline").write_text(cmdline)
+    for g in (groups or ()):
+        (root / "sys" / "kernel" / "iommu_groups" / g).mkdir(parents=True, exist_ok=True)
+    out = subprocess.run(["sh", "-c", reroot(chk["command"], str(root))],
+                         capture_output=True, text=True).stdout.strip()
+    return out, bool(re.search(chk["safe_pattern"], out, re.M))
+
+
+# --- HID nodes -------------------------------------------------------------
+
+def test_no_hid_node_reads_clean(tmp_path):
+    out, safe = _run_nodes(tmp_path, HID_CHECK, {})
+    assert safe, out
+    assert "hid_node=NONE" in out, out
+
+
+@pytest.mark.parametrize("node", ["uhid", "uinput", "hidraw0"])
+def test_hid_node_at_the_aosp_mode_reads_clean(tmp_path, node):
+    """0660 is what ueventd.rc sets, so group-writable is the baseline.
+
+    This is the difference between this check and the hypervisor one. AOSP
+    publishes 0660 for these three, so a group-writable HID node is the
+    intended state and only world-writable is a departure. Failing on
+    group-writable here would fire on every device with Bluetooth, since the
+    Bluetooth stack is what opens /dev/uhid.
+    """
+    key = "/dev/hidraw*" if node.startswith("hidraw") else "/dev/" + node
+    assert AOSP_UEVENTD[key] == 0o660
+    out, safe = _run_nodes(tmp_path, HID_CHECK, {node: 0o660})
+    assert safe, out
+    assert "hid_node=RESTRICTED" in out, out
+
+
+@pytest.mark.parametrize("node,mode", [
+    ("uhid",    0o666),
+    ("uhid",    0o606),
+    ("uinput",  0o666),
+    ("hidraw0", 0o666),
+])
+def test_world_writable_hid_node_is_a_finding(tmp_path, node, mode):
+    """0606 is here because a node can be world-writable without being
+    group-writable, and a pattern anchored on the group bits would miss it."""
+    out, safe = _run_nodes(tmp_path, HID_CHECK, {node: mode})
+    assert not safe, out
+    assert "hid_node=WORLD_WRITABLE" in out, out
+
+
+def test_hid_check_reports_the_owning_group(tmp_path):
+    """AOSP assigns uhid:uhid and system:system. A broader owner is signal
+    even when the mode is right, so the owner has to reach the report."""
+    out, _ = _run_nodes(tmp_path, HID_CHECK, {"uhid": 0o660})
+    assert ":" in out.split("uhid(")[-1], out
+
+
+def test_hid_and_hypervisor_nodes_are_separate_properties():
+    """One loosened node must not produce two findings."""
+    hid = _overlay_check(HID_CHECK)["command"]
+    hyp = _overlay_check(HYP_CHECK)["command"]
+    assert "/dev/uhid" in hid and "/dev/uhid" not in hyp
+    assert "/dev/kvm" in hyp and "/dev/kvm" not in hid
+
+
+def test_node_baseline_excludes_the_hid_nodes():
+    """KDRV-HIDNODE-001 owns them, so the baseline sweep must not also score
+    them or a single loosened HID node is reported twice."""
+    cmd = _overlay_check(NODEBASE_CHECK)["command"]
+    for node in ("/dev/uhid", "/dev/uinput", "/dev/hidraw"):
+        assert node not in cmd, node
+
+
+# --- IOMMU ----------------------------------------------------------------
+
+@pytest.mark.parametrize("cmdline,basis", [
+    ("ro iommu.passthrough=1 quiet", "cmdline"),
+    ("ro iommu.passthrough=y quiet", "cmdline"),
+    ("ro iommu=pt quiet", "cmdline"),
+    ("ro arm-smmu.disable_bypass=0", "cmdline-smmu-bypass"),
+    ("ro arm_smmu.disable_bypass=0", "cmdline-smmu-bypass"),
+])
+def test_passthrough_on_the_kernel_command_line_is_a_finding(tmp_path, cmdline, basis):
+    """The command line overrides the compiled-in default, so reading the
+    config alone would call a passthrough device enforcing."""
+    out, safe = _run_cfg(tmp_path, IOMMU_CHECK, config="CONFIG_IOMMU_SUPPORT=y\n",
+                         cmdline=cmdline, tag=cmdline.replace(" ", "_").replace("=", ""))
+    assert not safe, out
+    assert "dma_xlate=PASSTHROUGH" in out, out
+    assert basis in out, out
+
+
+def test_passthrough_in_the_kernel_config_is_a_finding(tmp_path):
+    out, safe = _run_cfg(tmp_path, IOMMU_CHECK, cmdline="ro quiet",
+                         config="CONFIG_IOMMU_SUPPORT=y\n"
+                                "CONFIG_IOMMU_DEFAULT_PASSTHROUGH=y\n")
+    assert not safe, out
+    assert "dma_xlate=PASSTHROUGH basis=config" in out, out
+
+
+def test_bound_iommu_groups_are_the_runtime_proof(tmp_path):
+    """A bound group is proof translation is in effect, which a config symbol
+    alone is not: the option can be compiled in with no SMMU bound."""
+    out, safe = _run_cfg(tmp_path, IOMMU_CHECK, cmdline="ro quiet", groups=("0", "1"),
+                         config="CONFIG_IOMMU_SUPPORT=y\n"
+                                "CONFIG_IOMMU_DEFAULT_DMA_STRICT=y\n")
+    assert safe, out
+    assert "dma_xlate=ENFORCING basis=groups" in out, out
+    assert "tlb=strict" in out, out
+
+
+def test_lazy_invalidation_is_reported_but_not_scored(tmp_path):
+    """Lazy leaves a freed mapping live until the next flush, which is worth
+    seeing, but it is a second property and must not drive this verdict."""
+    out, safe = _run_cfg(tmp_path, IOMMU_CHECK, cmdline="ro quiet", groups=("0",),
+                         config="CONFIG_IOMMU_SUPPORT=y\n"
+                                "CONFIG_IOMMU_DEFAULT_DMA_LAZY=y\n")
+    assert safe, out
+    assert "tlb=lazy" in out, out
+
+
+def test_absent_iommu_support_reads_clean(tmp_path):
+    """A kernel with no IOMMU support is a hardware fact on most parts, not a
+    configuration anyone can flip from the build, and this project does not
+    score hardware facts as misconfigurations."""
+    out, safe = _run_cfg(tmp_path, IOMMU_CHECK, cmdline="ro quiet",
+                         config="# CONFIG_IOMMU_SUPPORT is not set\n")
+    assert safe, out
+    assert "dma_xlate=NO_IOMMU" in out, out
+
+
+def _status_for_label(label, out):
+    chk = _overlay_check(label)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rows, _ = hardax.runChecks(
+            FakeDevice(default=out), [chk], capabilities={"binder": True})
+    return rows[0]["status"]
+
+
+def test_iommu_unmeasured_when_nothing_is_readable(tmp_path):
+    """A denied read is not a pass.
+
+    With no kernel config and no iommu_groups directory there is no evidence
+    either way, and the check has to say so rather than report the device as
+    enforcing. The engine must route that to VERIFY, not SAFE, so the token is
+    run through runChecks rather than only matched against the safe pattern.
+    """
+    out, safe = _run_cfg(tmp_path, IOMMU_CHECK)
+    assert safe, out
+    assert out.startswith("UNMEASURED"), out
+    assert _status_for_label(IOMMU_CHECK, out) == "VERIFY", out
+
+
+def test_iommu_enforcing_is_not_routed_to_verify(tmp_path):
+    """The companion to the above: a measured clean answer must read SAFE, or
+    the VERIFY routing would swallow the distinction it exists to make."""
+    out, _ = _run_cfg(tmp_path, IOMMU_CHECK, cmdline="ro quiet", groups=("0",),
+                      config="CONFIG_IOMMU_SUPPORT=y\n"
+                             "CONFIG_IOMMU_DEFAULT_DMA_STRICT=y\n")
+    assert _status_for_label(IOMMU_CHECK, out) == "SAFE", out
+
+
+def test_commented_out_passthrough_is_not_read_as_selected(tmp_path):
+    """The config lines are collected with ^CONFIG_ anchored, and that anchor
+    is load-bearing.
+
+    A defconfig fragment or a vendor's notes can leave the literal text
+    CONFIG_IOMMU_DEFAULT_PASSTHROUGH=y inside a comment. The verdict is then
+    decided by a substring match against the collected lines, so if the
+    collection step were relaxed to match the symbol anywhere on the line
+    rather than at its start, a commented-out or merely discussed option would
+    read as a selected one and an enforcing device would be reported as
+    passthrough. Kernel configs also carry CONFIG_INTEL_IOMMU_DEFAULT_ON
+    alongside these symbols, which is why the set is enumerated rather than
+    globbed.
+    """
+    out, safe = _run_cfg(tmp_path, IOMMU_CHECK, cmdline="ro quiet", groups=("0",),
+                         config="CONFIG_INTEL_IOMMU_DEFAULT_ON=y\n"
+                                "CONFIG_IOMMU_SUPPORT=y\n"
+                                "#CONFIG_IOMMU_DEFAULT_PASSTHROUGH=y\n"
+                                "# tried CONFIG_IOMMU_DEFAULT_PASSTHROUGH=y for perf\n"
+                                "CONFIG_IOMMU_DEFAULT_DMA_STRICT=y\n")
+    assert safe, out
+    assert "PASSTHROUGH" not in out, out
+    assert "dma_xlate=ENFORCING" in out, out
+
+
+# --- AOSP node mode baseline ---------------------------------------------
+
+def test_node_baseline_not_observable_off_device(tmp_path):
+    out, safe = _run_nodes(tmp_path, NODEBASE_CHECK, {})
+    assert safe, out
+    assert "NOT_OBSERVABLE" in out, out
+
+
+@pytest.mark.parametrize("node,mode", [
+    ("input/event0", 0o660),
+    ("snd/pcmC0D0p", 0o660),
+    ("graphics/fb0", 0o660),
+    ("tun", 0o660),
+    ("ppp", 0o660),
+    ("rtc0", 0o640),
+    ("hw_random", 0o400),
+    ("dma_heap/system", 0o444),
+    ("tty0", 0o660),
+])
+def test_node_at_its_aosp_mode_reads_clean(tmp_path, node, mode):
+    out, safe = _run_nodes(tmp_path, NODEBASE_CHECK, {node: mode})
+    assert safe, out
+    assert "node_baseline=CONFORMING" in out, out
+
+
+@pytest.mark.parametrize("node", [
+    "input/event0", "snd/pcmC0D0p", "graphics/fb0",
+    "dma_heap/system", "tun", "ppp", "rtc0", "hw_random", "tty0",
+])
+def test_world_writable_restricted_node_is_a_finding(tmp_path, node):
+    out, safe = _run_nodes(tmp_path, NODEBASE_CHECK, {node: 0o666})
+    assert not safe, out
+    assert "node_baseline=LOOSENED" in out, out
+
+
+@pytest.mark.parametrize("node", ["kvm", "vhost-vsock", "binder", "dri/card0"])
+def test_nodes_aosp_makes_world_writable_are_not_findings(tmp_path, node):
+    """The regression guard for the defect that prompted this pass.
+
+    ueventd.rc sets /dev/kvm, /dev/vhost-vsock, /dev/binder and /dev/dri/* to
+    0666 on purpose. A baseline check that fails on them reports a finding on
+    every stock Android device.
+    """
+    key = "/dev/dri/*" if node.startswith("dri/") else "/dev/" + node
+    assert AOSP_UEVENTD[key] == 0o666
+    out, safe = _run_nodes(tmp_path, NODEBASE_CHECK, {node: 0o666})
+    assert safe, out
+
+
+def test_node_baseline_reports_which_node_was_loosened(tmp_path):
+    """A verdict with no path in it cannot be acted on by a vendor."""
+    out, _ = _run_nodes(tmp_path, NODEBASE_CHECK, {"tun": 0o666})
+    assert "tun" in out, out
