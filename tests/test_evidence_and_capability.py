@@ -1467,6 +1467,7 @@ SURFACE_CHECKS = {
     "ktls":               "Kernel TLS Offload Receive Path Surface",
     "uvc_driver":         "USB Video Class Driver Binding Surface",
     "usb_audio_driver":   "USB Audio Class Driver Binding Surface",
+    "tipc":               "TIPC Cluster Protocol Surface",
 }
 
 MODULE_DIRS = ("vendor/lib/modules", "vendor_dlkm/lib/modules",
@@ -1475,7 +1476,7 @@ MODULE_DIRS = ("vendor/lib/modules", "vendor_dlkm/lib/modules",
 
 
 def _surface_root(tmp_path, name, config=None, modules=None, ondisk=None,
-                  boot_config=None):
+                  boot_config=None, protocols=None):
     """Build a fake device root for a surface check.
 
     config       text written to /proc/config.gz (gzipped), or None to omit it
@@ -1496,6 +1497,9 @@ def _surface_root(tmp_path, name, config=None, modules=None, ondisk=None,
         kver = subprocess.run(["uname", "-r"], capture_output=True,
                               text=True).stdout.strip()
         (root / "boot" / ("config-" + kver)).write_text(boot_config)
+    if protocols is not None:
+        (root / "proc" / "net").mkdir(parents=True, exist_ok=True)
+        (root / "proc" / "net" / "protocols").write_text(protocols)
     if ondisk:
         d = root / MODULE_DIRS[0]
         d.mkdir(parents=True, exist_ok=True)
@@ -1569,6 +1573,7 @@ def _status_for(key, out):
     ("uvc_driver", "uvcvideo", "uvcvideo.ko", "CONFIG_USB_VIDEO_CLASS"),
     ("usb_audio_driver", "snd_usb_audio", "snd-usb-audio.ko",
      "CONFIG_SND_USB_AUDIO"),
+    ("tipc", "tipc", "tipc.ko", "CONFIG_TIPC"),
 ])
 def test_surface_detected_from_each_of_the_three_sources(tmp_path, key, module,
                                                          ko, symbol):
@@ -1599,6 +1604,7 @@ def test_surface_detected_from_each_of_the_three_sources(tmp_path, key, module,
     ("ktls", "CONFIG_TLS"),
     ("uvc_driver", "CONFIG_USB_VIDEO_CLASS"),
     ("usb_audio_driver", "CONFIG_SND_USB_AUDIO"),
+    ("tipc", "CONFIG_TIPC"),
 ])
 def test_surface_absent_everywhere_reads_clean(tmp_path, key, symbol):
     out, safe = _run_surface(tmp_path, key,
@@ -1740,3 +1746,54 @@ def test_release_agent_and_cgroup_version_are_separate_properties():
     assert "cgroup.procs" not in ra["command"]
     assert "cgroup.controllers" in ver["command"]
     assert "cgroup.controllers" not in ra["command"]
+
+
+# ---------------------------------------------------------------------------
+# TIPC (CVE-2026-52993, September 2026 bulletin, Kernel components / RCE)
+# ---------------------------------------------------------------------------
+
+def test_tipc_does_not_match_its_suboptions(tmp_path):
+    """CONFIG_TIPC is matched exactly.
+
+    CONFIG_TIPC_MEDIA_IB, CONFIG_TIPC_MEDIA_UDP, CONFIG_TIPC_CRYPTO and
+    CONFIG_TIPC_DIAG are separate options that all begin with the same text. A
+    prefix match would report the protocol enabled on a kernel that only has
+    the suboption stubs, which is the same defect pinned for CONFIG_TLS.
+    """
+    out, safe = _run_surface(
+        tmp_path, "tipc", modules="", protocols="protocol  size sockets\n",
+        config="CONFIG_TIPC_MEDIA_IB=y\nCONFIG_TIPC_MEDIA_UDP=y\n"
+               "CONFIG_TIPC_CRYPTO=y\nCONFIG_TIPC_DIAG=m\n"
+               "# CONFIG_TIPC is not set\n")
+    assert safe, out
+    assert "tipc=DISABLED" in out, out
+
+
+def test_tipc_detected_from_registered_protocol_list(tmp_path):
+    """A fourth source the other surface checks do not have.
+
+    A shell can be denied /proc/modules while /proc/net stays readable. A
+    module already registered with the network stack is reachable whether or
+    not the module list can be read, so the protocol list is consulted before
+    falling back to the kernel config. The column-1 name was confirmed against
+    the shipped module, which carries the literal string TIPC.
+    """
+    out, safe = _run_surface(
+        tmp_path, "tipc",
+        protocols=("protocol  size sockets  memory press maxhdr  slab module\n"
+                   "TIPC       1024      2      -1   NI       0   yes  tipc\n"),
+        config="# CONFIG_TIPC is not set\n")
+    assert not safe, out
+    assert "basis=protocols" in out, out
+
+
+def test_tipc_clean_when_protocol_list_has_other_entries(tmp_path):
+    """Another protocol registered must not read as TIPC registered."""
+    out, safe = _run_surface(
+        tmp_path, "tipc", modules="",
+        protocols=("protocol  size sockets  memory press maxhdr  slab module\n"
+                   "AF_VSOCK   1264      0      -1   NI       0   yes  vsock\n"
+                   "RFCOMM      896      0      -1   NI       0   no   rfcomm\n"),
+        config="# CONFIG_TIPC is not set\n")
+    assert safe, out
+    assert "tipc=DISABLED" in out, out
