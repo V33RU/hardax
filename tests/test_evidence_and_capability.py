@@ -2388,7 +2388,8 @@ def _tooled(tmp_path, label, tools=None, files=None, dirs=(), tag="",
 
     binp = root / "stub_bin"
     binp.mkdir(exist_ok=True)
-    for name in ("pm", "cmd", "lshal", "getprop", "dumpsys", "settings"):
+    for name in ("pm", "cmd", "lshal", "getprop", "dumpsys", "settings",
+                 "netstat", "ss", "mount", "which", "su", "ps"):
         body = (tools or {}).get(name)
         verbatim = (scripts or {}).get(name)
         if verbatim is not None:
@@ -2738,3 +2739,221 @@ def test_the_renamed_counts_no_longer_claim_to_be_a_bill_of_materials(label):
     assert "Bill of Materials" not in chk["label"], chk["label"]
     assert "FDA" not in chk["description"], chk["description"]
     assert "FDA" not in chk.get("remediation", ""), chk.get("remediation")
+
+
+# --- "no output" is not evidence that the probe ran -----------------------
+#
+# A failable check with safe_pattern "^$" reports the device clean when it
+# produced nothing, and 2>/dev/null had already thrown away the stderr that
+# said whether the probe ran at all. Found by running every check twice, once
+# against a readable tree and once with the same paths at mode 000: eleven
+# flipped from a finding to SAFE on identical device state.
+#
+# The static invariant lives in test_command_hygiene. These are the
+# behavioural guards, one per probe shape, because the static rule only
+# checks that a discriminator is present and not that it works.
+
+SOCK_CHECK = "ADB Network Port (5555)"
+PROC_CHECK = "Frida Server Running"
+MOUNT_CHECK = "Writable System Partition"
+PROP_CHECK = "Default Build Fingerprint"
+FW_CHECK = "Xposed/LSPosed Modules"
+CERT_CHECK = "User-Installed Certificate List (user 0)"
+
+NETSTAT_CLEAN = ("Proto Recv-Q Send-Q Local Address Foreign Address State\n"
+                 "tcp 0 0 127.0.0.1:5037 0.0.0.0:* LISTEN")
+NETSTAT_ADB = "tcp 0 0 0.0.0.0:5555 0.0.0.0:* LISTEN"
+
+
+def test_socket_check_is_unmeasured_when_neither_tool_is_present(tmp_path):
+    out, _ = _tooled(tmp_path, SOCK_CHECK, tag="socknone")
+    assert out.startswith("UNMEASURED"), out
+    assert _status_for_label(SOCK_CHECK, out) == "VERIFY"
+
+
+def test_socket_check_detects_an_open_adb_port(tmp_path):
+    """Regression guard on a dead check, not just a blind one.
+
+    The shipped command was `grep ':5555([^0-9]|$)'`. That is ERE syntax
+    handed to a BRE grep, where `(`, `|` and `)` are literal characters, so
+    the pattern required a literal "(" after the port number and could never
+    match. Network ADB is one of the most serious findings HARDAX reports and
+    the check could not produce it.
+    """
+    out, safe = _tooled(tmp_path, SOCK_CHECK,
+                        tools={"netstat": NETSTAT_ADB}, tag="sockadb")
+    assert "5555" in out, out
+    assert not safe, out
+    assert _status_for_label(SOCK_CHECK, out) == "CRITICAL"
+
+
+def test_socket_check_reads_clean_when_the_port_is_closed(tmp_path):
+    out, safe = _tooled(tmp_path, SOCK_CHECK,
+                        tools={"netstat": NETSTAT_CLEAN}, tag="sockclean")
+    assert safe, out
+    assert "5555" not in out, out
+
+
+def test_socket_check_does_not_consult_ss_just_because_nothing_matched(tmp_path):
+    """`netstat | grep X || ss | grep X` ran ss whenever grep found nothing.
+
+    grep exits 1 on no match, so the `||` fallback fired on the clean case
+    rather than on "netstat is missing", which is what it was for. Here ss is
+    rigged to report an open 5555: if it is consulted after a successful
+    netstat, that value leaks into the result.
+    """
+    out, safe = _tooled(tmp_path, SOCK_CHECK,
+                        tools={"netstat": NETSTAT_CLEAN,
+                               "ss": "LISTEN 0 4 0.0.0.0:5555 0.0.0.0:*"},
+                        tag="socknofall")
+    assert safe, out
+    assert "5555" not in out, out
+
+
+def test_socket_check_falls_back_to_ss_when_netstat_is_absent(tmp_path):
+    out, safe = _tooled(tmp_path, SOCK_CHECK,
+                        tools={"ss": "LISTEN 0 4 0.0.0.0:5555 0.0.0.0:*"},
+                        tag="sockss")
+    assert not safe, out
+    assert "5555" in out, out
+
+
+def test_process_check_is_unmeasured_without_a_process_listing(tmp_path):
+    """BusyBox ps rejects -A, which is why the fallback exists.
+
+    What the check never did was notice both had failed: the pipeline then
+    grepped an empty string and the empty result satisfied "^$" as though the
+    process table had been read and found clean.
+    """
+    out, _ = _tooled(tmp_path, PROC_CHECK, tag="procnone")
+    assert out.startswith("UNMEASURED"), out
+    assert _status_for_label(PROC_CHECK, out) == "VERIFY"
+
+
+def test_process_check_still_detects_the_named_process(tmp_path):
+    out, safe = _tooled(tmp_path, PROC_CHECK,
+                        tools={"ps": "1 init\n4242 frida-server"},
+                        tag="procfrida")
+    assert not safe, out
+    assert "frida" in out, out
+
+
+def test_process_check_reads_clean_on_a_listing_without_it(tmp_path):
+    out, safe = _tooled(tmp_path, PROC_CHECK,
+                        tools={"ps": "1 init\n2 zygote64"}, tag="procclean")
+    assert safe, out
+
+
+def test_mount_check_is_unmeasured_without_a_mount_table(tmp_path):
+    out, _ = _tooled(tmp_path, MOUNT_CHECK, tag="mntnone")
+    assert out.startswith("UNMEASURED"), out
+    assert _status_for_label(MOUNT_CHECK, out) == "VERIFY"
+
+
+def test_mount_check_uses_proc_mounts_when_the_binary_is_absent(tmp_path):
+    """/proc/mounts answers in contexts where the mount binary does not.
+
+    The fixture names the rerooted mount point because reroot rewrites every
+    Android path in the command, the one inside `grep ' /system '` included.
+    """
+    mp = str(tmp_path / "inv_mntproc") + "/system"
+    out, safe = _tooled(
+        tmp_path, MOUNT_CHECK,
+        files={"/proc/mounts": "/dev/block/dm-4 %s ext4 rw,seclabel 0 0\n" % mp},
+        tag="mntproc")
+    assert not safe, out
+    assert "/system" in out, out
+
+
+def test_mount_check_reads_clean_on_a_read_only_system(tmp_path):
+    mp = str(tmp_path / "inv_mntro") + "/system"
+    out, safe = _tooled(
+        tmp_path, MOUNT_CHECK,
+        tools={"mount": "/dev/block/dm-4 on %s type ext4 (ro,seclabel)" % mp},
+        tag="mntro")
+    assert safe, out
+    assert not out.startswith("UNMEASURED"), out
+
+
+def test_property_check_is_unmeasured_when_the_property_is_empty(tmp_path):
+    """An empty fingerprint means the build type was never established.
+
+    getprop prints nothing and exits 0 both for an unset property and for one
+    a property context denies, so for a single property the two cannot be
+    told apart. What can be established is whether anything came back at all,
+    and for this check the fingerprint is its own liveness probe.
+    """
+    out, _ = _tooled(tmp_path, PROP_CHECK, tag="propnone")
+    assert out.startswith("UNMEASURED"), out
+    assert _status_for_label(PROP_CHECK, out) == "VERIFY"
+
+
+def test_property_check_still_flags_a_test_keys_build(tmp_path):
+    out, safe = _tooled(tmp_path, PROP_CHECK,
+                        tools={"getprop": "generic/aosp_arm64:15/eng.x/test-keys"},
+                        tag="propeng")
+    assert not safe, out
+
+
+def test_property_check_reads_clean_on_a_release_build(tmp_path):
+    out, safe = _tooled(
+        tmp_path, PROP_CHECK,
+        tools={"getprop": "google/husky/husky:15/AP4A.250105.002/1:user/release-keys"},
+        tag="proprel")
+    assert safe, out
+
+
+def test_framework_check_is_unmeasured_when_pm_is_silent(tmp_path):
+    out, _ = _tooled(tmp_path, FW_CHECK, tag="fwnone")
+    assert out.startswith("UNMEASURED"), out
+    assert _status_for_label(FW_CHECK, out) == "VERIFY"
+
+
+def test_framework_check_is_unmeasured_on_a_binder_error_reply(tmp_path):
+    out, _ = _tooled(tmp_path, FW_CHECK,
+                     tools={"pm": "Can't find service: package"}, tag="fwerr")
+    assert out.startswith("UNMEASURED"), out
+
+
+def test_framework_check_still_detects_the_package(tmp_path):
+    out, safe = _tooled(tmp_path, FW_CHECK,
+                        tools={"pm": "package:de.robv.android.xposed.installer"},
+                        tag="fwxp")
+    assert not safe, out
+    assert "xposed" in out.lower(), out
+
+
+def test_listing_check_tells_an_absent_path_from_a_denied_one(tmp_path):
+    """"No such file" is the answer; "Permission denied" is not.
+
+    The certificate directories are the case that matters. init.rc declares
+    /data/misc/user 0771 root root, so a shell gets --x: it may traverse to a
+    known name but may not list. Whether the leaf cacerts-added is readable is
+    set by system_server rather than init.rc and is not established here, so
+    the check has to report which of the two happened instead of assuming the
+    clean one.
+    """
+    out, safe = _tooled(tmp_path, CERT_CHECK, tag="certabsent")
+    assert safe, out
+    assert not out.startswith("UNMEASURED"), out
+
+    out, safe = _tooled(
+        tmp_path, CERT_CHECK,
+        files={"/data/misc/user/0/cacerts-added/c0ffee42.0": "cert\n"},
+        tag="certfound")
+    assert not safe, out
+    assert "c0ffee42.0" in out, out
+
+    root = tmp_path / "inv_certdenied"
+    d = root / "data" / "misc" / "user" / "0" / "cacerts-added"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "c0ffee42.0").write_text("cert\n")
+    os.chmod(str(d), 0o000)
+    try:
+        if os.geteuid() == 0:
+            pytest.skip("running as root: mode 000 is still readable")
+        out, _ = _tooled(tmp_path, CERT_CHECK, tag="certdenied")
+        assert out.startswith("UNMEASURED"), out
+        assert _status_for_label(CERT_CHECK, out) == "VERIFY"
+    finally:
+        os.chmod(str(d), 0o755)

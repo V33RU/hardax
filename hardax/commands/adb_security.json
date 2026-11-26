@@ -48,7 +48,7 @@
       "id": "ADB-SHELL-ROOT-001",
       "category": "ADB_SECURITY",
       "label": "ADB Shell Running As Root (service.adb.root)",
-      "command": "getprop service.adb.root 2>/dev/null",
+      "command": "L=$(getprop ro.build.version.sdk 2>/dev/null); if [ -z \"$L\" ]; then echo \"UNMEASURED getprop is not answering, so an empty service.adb.root cannot be read as unset\"; exit 0; fi; getprop service.adb.root 2>/dev/null",
       "safe_pattern": "^(0|)$",
       "level": "critical",
       "description": "service.adb.root=1 means adbd is running as root and 'adb shell' returns uid=0. On production user builds this must be 0 or unset. Combined with ro.debuggable=0 and ro.adb.secure=1 this enforces shell-user-only ADB access.",

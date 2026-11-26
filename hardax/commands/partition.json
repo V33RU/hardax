@@ -23,7 +23,7 @@
     {
       "category": "PARTITION",
       "label": "Product Partition Writable",
-      "command": "mount 2>/dev/null | grep ' /product ' | grep -v 'ro,'",
+      "command": "M=$(mount 2>/dev/null); [ -z \"$M\" ] && M=$(cat /proc/mounts 2>/dev/null); if [ -z \"$M\" ]; then echo \"UNMEASURED neither mount nor /proc/mounts returned a mount table\"; exit 0; fi; printf '%s\\n' \"$M\" | grep ' /product ' | grep -v 'ro,'",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "/product partition is mounted read-write. Pre-installed product apps can be modified.",
@@ -33,7 +33,7 @@
     {
       "category": "PARTITION",
       "label": "ODM Partition Writable",
-      "command": "mount 2>/dev/null | grep ' /odm ' | grep -v 'ro,'",
+      "command": "M=$(mount 2>/dev/null); [ -z \"$M\" ] && M=$(cat /proc/mounts 2>/dev/null); if [ -z \"$M\" ]; then echo \"UNMEASURED neither mount nor /proc/mounts returned a mount table\"; exit 0; fi; printf '%s\\n' \"$M\" | grep ' /odm ' | grep -v 'ro,'",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "/odm partition is mounted read-write. Device-manufacturer overlays can be tampered with.",
@@ -43,7 +43,7 @@
     {
       "category": "PARTITION",
       "label": "System_ext Partition Writable",
-      "command": "mount 2>/dev/null | grep ' /system_ext ' | grep -v 'ro,'",
+      "command": "M=$(mount 2>/dev/null); [ -z \"$M\" ] && M=$(cat /proc/mounts 2>/dev/null); if [ -z \"$M\" ]; then echo \"UNMEASURED neither mount nor /proc/mounts returned a mount table\"; exit 0; fi; printf '%s\\n' \"$M\" | grep ' /system_ext ' | grep -v 'ro,'",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "/system_ext partition is mounted read-write. System extensions (carrier, OEM) can be modified.",

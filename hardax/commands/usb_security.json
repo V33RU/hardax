@@ -134,7 +134,7 @@
     {
       "category": "USB_SECURITY",
       "label": "Raw Memory Access",
-      "command": "ls -la /dev/mem /dev/kmem 2>/dev/null",
+      "command": "R=$(ls -la /dev/mem /dev/kmem 2>&1); case \"$R\" in *\"Permission denied\"*) echo \"UNMEASURED /dev/mem and /dev/kmem not listable from this context\"; exit 0;; esac; printf '%s\\n' \"$R\" | grep -v 'No such file or directory'",
       "safe_pattern": "^$|No such file",
       "level": "critical",
       "description": "/dev/mem or /dev/kmem exposed - allows raw memory read/write!",

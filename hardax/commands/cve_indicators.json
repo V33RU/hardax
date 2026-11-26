@@ -76,7 +76,7 @@
       "id": "CVE-008",
       "category": "CVE_INDICATORS",
       "label": "MTK-su Exploit Entry Point (/proc/mtk_su)",
-      "command": "ls /proc/mtk_su 2>/dev/null",
+      "command": "R=$(ls /proc/mtk_su 2>&1); case \"$R\" in *\"Permission denied\"*) echo \"UNMEASURED /proc/mtk_su not listable from this context\"; exit 0;; esac; printf '%s\\n' \"$R\" | grep -v 'No such file or directory'",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "/proc/mtk_su is the kernel interface exploited by MTK-su for instant root on MediaTek devices. Its presence confirms the device is vulnerable.",
@@ -109,12 +109,12 @@
       "id": "CVE-011",
       "category": "CVE_INDICATORS",
       "label": "Exynos Baseband Vulnerability Indicators (CVE-2023-24033)",
-      "command": "getprop ro.board.platform 2>/dev/null | grep -iE 'exynos|s5e|samsung' && getprop ro.build.version.security_patch 2>/dev/null | awk -F'-' '{y=$1; m=$2; if(y<2023 || (y==2023 && m+0<3)) print \"POTENTIALLY_VULNERABLE to CVE-2023-24033\"; else print \"LIKELY_PATCHED\"}'",
-      "safe_pattern": "^LIKELY_PATCHED|^$",
+      "command": "P=$(getprop ro.board.platform 2>/dev/null); S=$(getprop ro.build.version.security_patch 2>/dev/null); if [ -z \"$P\" ] && [ -z \"$S\" ]; then echo \"UNMEASURED neither ro.board.platform nor the security patch level is readable, so neither the silicon nor the patch date was established\"; exit 0; fi; case \"$P\" in *[Ee]xynos*|*s5e*|*S5E*|*[Ss]amsung*) ;; \"\") echo \"UNMEASURED ro.board.platform is empty, so the silicon was not established\"; exit 0;; *) echo \"NOT_EXYNOS platform=$P\"; exit 0;; esac; if [ -z \"$S\" ]; then echo \"UNMEASURED platform=$P but the security patch level is not readable\"; exit 0; fi; printf '%s\\n' \"$S\" | awk -F'-' '{y=$1; m=$2; if(y<2023 || (y==2023 && m+0<3)) print \"POTENTIALLY_VULNERABLE to CVE-2023-24033 spl=\"$0; else print \"LIKELY_PATCHED spl=\"$0}'",
+      "safe_pattern": "^(LIKELY_PATCHED|NOT_EXYNOS)",
       "level": "critical",
       "description": "CVE-2023-24033: Exynos Shannon baseband modem zero-click RCE via SIP/VoLTE. Affects Exynos 850/980/1080/2100/2200/1280/1380/1330/W920/Modem 5123/5300. Patch in March 2023 SPL.",
       "remediation": "Apply March 2023 Android Security Bulletin patch. Consider disabling VoLTE/WiFi Calling on affected Exynos devices until patched.",
-      "empty_is_safe": true
+      "empty_is_safe": false
     },
     {
       "id": "CVE-012",

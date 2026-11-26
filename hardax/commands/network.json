@@ -210,7 +210,7 @@
     {
       "category": "NETWORK",
       "label": "Telnet Service (Insecure)",
-      "command": "netstat -tlnp 2>/dev/null | grep ':23([^0-9]|$)' || ss -tlnp 2>/dev/null | grep ':23([^0-9]|$)'",
+      "command": "L=$(netstat -tlnp 2>/dev/null); if [ -n \"$L\" ]; then printf '%s\\n' \"$L\" | grep -E ':23([^0-9]|$)'; exit 0; fi; S=$(ss -tlnp 2>/dev/null); if [ -n \"$S\" ]; then printf '%s\\n' \"$S\" | grep -E ':23([^0-9]|$)'; exit 0; fi; echo \"UNMEASURED neither netstat nor ss returned a socket listing\"",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "Telnet transmits credentials in plaintext - CRITICAL RISK",
@@ -220,7 +220,7 @@
     {
       "category": "NETWORK",
       "label": "FTP Service (Insecure)",
-      "command": "netstat -tlnp 2>/dev/null | grep ':21([^0-9]|$)' || ss -tlnp 2>/dev/null | grep ':21([^0-9]|$)'",
+      "command": "L=$(netstat -tlnp 2>/dev/null); if [ -n \"$L\" ]; then printf '%s\\n' \"$L\" | grep -E ':21([^0-9]|$)'; exit 0; fi; S=$(ss -tlnp 2>/dev/null); if [ -n \"$S\" ]; then printf '%s\\n' \"$S\" | grep -E ':21([^0-9]|$)'; exit 0; fi; echo \"UNMEASURED neither netstat nor ss returned a socket listing\"",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "FTP transmits credentials in plaintext - CRITICAL RISK",
@@ -230,7 +230,7 @@
     {
       "category": "NETWORK",
       "label": "SSH Service",
-      "command": "netstat -tlnp 2>/dev/null | grep ':22([^0-9]|$)' || ss -tlnp 2>/dev/null | grep ':22([^0-9]|$)'",
+      "command": "netstat -tlnp 2>/dev/null | grep -E ':22([^0-9]|$)' || ss -tlnp 2>/dev/null | grep -E ':22([^0-9]|$)'",
       "safe_pattern": "^$",
       "level": "warning",
       "description": "SSH exposed - ensure strong authentication",
@@ -240,7 +240,7 @@
     {
       "category": "NETWORK",
       "label": "ADB Network Port (5555)",
-      "command": "netstat -tlnp 2>/dev/null | grep ':5555([^0-9]|$)' || ss -tlnp 2>/dev/null | grep ':5555([^0-9]|$)'",
+      "command": "L=$(netstat -tlnp 2>/dev/null); if [ -n \"$L\" ]; then printf '%s\\n' \"$L\" | grep -E ':5555([^0-9]|$)'; exit 0; fi; S=$(ss -tlnp 2>/dev/null); if [ -n \"$S\" ]; then printf '%s\\n' \"$S\" | grep -E ':5555([^0-9]|$)'; exit 0; fi; echo \"UNMEASURED neither netstat nor ss returned a socket listing\"",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "ADB over network - allows remote shell access!",
@@ -270,7 +270,7 @@
     {
       "category": "NETWORK",
       "label": "UPnP Service (1900)",
-      "command": "netstat -ulnp 2>/dev/null | grep ':1900([^0-9]|$)' || ss -ulnp 2>/dev/null | grep ':1900([^0-9]|$)'",
+      "command": "netstat -ulnp 2>/dev/null | grep -E ':1900([^0-9]|$)' || ss -ulnp 2>/dev/null | grep -E ':1900([^0-9]|$)'",
       "safe_pattern": "^$",
       "level": "warning",
       "description": "UPnP can expose device to network attacks",
@@ -298,7 +298,7 @@
     {
       "category": "NETWORK",
       "label": "Network Services Exposed",
-      "command": "netstat -tlnp 2>/dev/null | grep -v '127.0.0.1' || ss -tlnp 2>/dev/null | grep -v '127.0.0.1'",
+      "command": "L=$(netstat -tlnp 2>/dev/null); if [ -n \"$L\" ]; then printf '%s\\n' \"$L\" | grep -v '127.0.0.1'; exit 0; fi; S=$(ss -tlnp 2>/dev/null); if [ -n \"$S\" ]; then printf '%s\\n' \"$S\" | grep -v '127.0.0.1'; exit 0; fi; echo \"UNMEASURED neither netstat nor ss returned a socket listing\"",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "Network services exposed - each must be documented and secured",
@@ -362,7 +362,7 @@
     {
       "category": "NETWORK",
       "label": "Critical TCP Ports Exposed (IPv4)",
-      "command": "netstat -lntp 2>/dev/null | grep '^tcp ' | grep -E ':(21|23|25|445|3306|5432|5555|5900|5901|3389|4444|41795)[^0-9]' | grep -v '127\\.' || ss -lntp 2>/dev/null | grep -E ':(21|23|25|445|3306|5432|5555|5900|5901|3389|4444|41795)[^0-9]' | grep -v '127\\.'",
+      "command": "L=$(netstat -lntp 2>/dev/null); if [ -n \"$L\" ]; then printf '%s\\n' \"$L\" | grep '^tcp ' | grep -E ':(21|23|25|445|3306|5432|5555|5900|5901|3389|4444|41795)[^0-9]' | grep -v '127\\.'; exit 0; fi; S=$(ss -lntp 2>/dev/null); if [ -n \"$S\" ]; then printf '%s\\n' \"$S\" | grep -E ':(21|23|25|445|3306|5432|5555|5900|5901|3389|4444|41795)[^0-9]' | grep -v '127\\.'; exit 0; fi; echo \"UNMEASURED neither netstat nor ss returned a socket listing\"",
       "safe_pattern": "^\\s*$",
       "level": "critical",
       "description": "CRITICAL: 21(FTP), 23(Telnet), 5555(ADB), 3306(MySQL), 3389(RDP), 5900(VNC) exposed! 🟢 SAFE=empty. 🔴 UNSAFE=any output. IMMEDIATE ACTION REQUIRED!",
@@ -389,7 +389,7 @@
     {
       "category": "NETWORK",
       "label": "Potentially Vulnerable UDP Ports (IPv4)",
-      "command": "netstat -lnup 2>/dev/null | grep '^udp ' | grep -E ':(69|1900|500|4500|520)[^0-9]' | grep -v '127\\.' || ss -lnup 2>/dev/null | grep -E ':(69|1900|500|4500|520)[^0-9]' | grep -v '127\\.'",
+      "command": "L=$(netstat -lnup 2>/dev/null); if [ -n \"$L\" ]; then printf '%s\\n' \"$L\" | grep '^udp ' | grep -E ':(69|1900|500|4500|520)[^0-9]' | grep -v '127\\.'; exit 0; fi; S=$(ss -lnup 2>/dev/null); if [ -n \"$S\" ]; then printf '%s\\n' \"$S\" | grep -E ':(69|1900|500|4500|520)[^0-9]' | grep -v '127\\.'; exit 0; fi; echo \"UNMEASURED neither netstat nor ss returned a socket listing\"",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "CRITICAL: 69(TFTP), 1900(SSDP), 500(IPsec) exposed! 🟢 SAFE=empty. 🔴 UNSAFE=any output. Risk: No auth, DDoS amplification!",
@@ -398,7 +398,7 @@
     {
       "category": "NETWORK",
       "label": "Expanded Critical TCP Ports (excluding SSH) Listening or External (IPv6)",
-      "command": "netstat -lntp 2>/dev/null | grep '^tcp6' | grep -E ':(21|23|25|445|3306|5432|5555|5900|5901|3389|4444|41795)[^0-9]' | grep -v '::1' || ss -lntp 2>/dev/null | grep -E 'tcp6|\\[::\\]' | grep -E ':(21|23|5555)[^0-9]' | grep -v '::1'",
+      "command": "L=$(netstat -lntp 2>/dev/null); if [ -n \"$L\" ]; then printf '%s\\n' \"$L\" | grep '^tcp6' | grep -E ':(21|23|25|445|3306|5432|5555|5900|5901|3389|4444|41795)[^0-9]' | grep -v '::1'; exit 0; fi; S=$(ss -lntp 2>/dev/null); if [ -n \"$S\" ]; then printf '%s\\n' \"$S\" | grep -E 'tcp6|\\[::\\]' | grep -E ':(21|23|5555)[^0-9]' | grep -v '::1'; exit 0; fi; echo \"UNMEASURED neither netstat nor ss returned a socket listing\"",
       "safe_pattern": "^\\s*$",
       "level": "critical",
       "description": "CRITICAL: Dangerous ports on IPv6! 🟢 SAFE=empty. 🔴 UNSAFE=any output. Risk: Full device control via IPv6!",
@@ -425,7 +425,7 @@
     {
       "category": "NETWORK",
       "label": "Potentially Vulnerable UDP Ports (IPv6)",
-      "command": "netstat -lnup 2>/dev/null | grep '^udp6' | grep -E ':(69|1900|500|4500|520)[^0-9]' | grep -v '::1' || ss -lnup 2>/dev/null | grep 'udp6' | grep -E ':(69|1900)[^0-9]' | grep -v '::1'",
+      "command": "L=$(netstat -lnup 2>/dev/null); if [ -n \"$L\" ]; then printf '%s\\n' \"$L\" | grep '^udp6' | grep -E ':(69|1900|500|4500|520)[^0-9]' | grep -v '::1'; exit 0; fi; S=$(ss -lnup 2>/dev/null); if [ -n \"$S\" ]; then printf '%s\\n' \"$S\" | grep 'udp6' | grep -E ':(69|1900|500|4500|520)[^0-9]' | grep -v '::1'; exit 0; fi; echo \"UNMEASURED neither netstat nor ss returned a socket listing\"",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "CRITICAL: TFTP/SSDP on IPv6! 🟢 SAFE=empty. 🔴 UNSAFE=any output. Risk: No-auth file transfer, DDoS!",

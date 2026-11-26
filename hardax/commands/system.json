@@ -433,7 +433,7 @@
     {
       "category": "SYSTEM",
       "label": "Default Build Fingerprint",
-      "command": "getprop ro.build.fingerprint 2>/dev/null | grep -iE 'generic|test|debug|eng|sample'",
+      "command": "F=$(getprop ro.build.fingerprint 2>/dev/null); if [ -z \"$F\" ]; then echo \"UNMEASURED ro.build.fingerprint is empty, so the build type was not established\"; exit 0; fi; printf '%s\\n' \"$F\" | grep -iE 'generic|test|debug|eng|sample'",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "Generic/test build fingerprint indicates development firmware",

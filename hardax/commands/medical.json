@@ -59,7 +59,7 @@
     {
       "category": "MEDICAL",
       "label": "External Storage PHI Risk",
-      "command": "ls /sdcard/*.db /sdcard/*.csv /sdcard/Download/*.db 2>/dev/null",
+      "command": "R=$(ls /sdcard/*.db /sdcard/*.csv /sdcard/Download/*.db 2>&1); case \"$R\" in *\"Permission denied\"*) echo \"UNMEASURED the external-storage data files not listable from this context\"; exit 0;; esac; printf '%s\\n' \"$R\" | grep -v 'No such file or directory'",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "Sensitive files on unencrypted external storage - PHI exposure risk!",
@@ -81,7 +81,7 @@
       "id": "MED-PACS-WRITE-001",
       "category": "MEDICAL",
       "label": "PACS C-STORE Write Endpoint Exposed",
-      "command": "(netstat -tlnp 2>/dev/null || ss -tlnp 2>/dev/null) | grep -E ':(104|11112|2762|2761)([^0-9]|$)' | awk '{print $4}'",
+      "command": "L=$(netstat -tlnp 2>/dev/null); if [ -n \"$L\" ]; then printf '%s\\n' \"$L\" | grep -E ':(104|11112|2762|2761)([^0-9]|$)' | awk '{print $4}'; exit 0; fi; S=$(ss -tlnp 2>/dev/null); if [ -n \"$S\" ]; then printf '%s\\n' \"$S\" | grep -E ':(104|11112|2762|2761)([^0-9]|$)' | awk '{print $4}'; exit 0; fi; echo \"UNMEASURED neither netstat nor ss returned a socket listing\"",
       "safe_pattern": "^(|127\\.0\\.0\\.1:|::1:)",
       "level": "critical",
       "description": "DICOM C-STORE ports (104, 11112, 2762 secure, 2761) bound to a non-loopback address with no TLS expose the PACS to anonymous image upload. Attackers have used this to inject crafted DICOM files that pivot into the reading workstation (the DICOM-file-is-a-polyglot class of attack) and to overwrite legitimate studies. Safe outcome: no DICOM port listening, or bound to loopback only.",
