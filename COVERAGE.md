@@ -101,11 +101,11 @@ A single check often uses several of these.
 
 | Method | Checks |
 |---|---:|
-| Filesystem walks (find, ls, stat) | 225 |
+| Filesystem walks (find, ls, stat) | 230 |
 | System properties (getprop) | 152 |
 | Secure settings and device_config | 132 |
 | Framework services (dumpsys, service) | 132 |
-| procfs and sysfs | 140 |
+| procfs and sysfs | 145 |
 | Package manager (pm, cmd) | 93 |
 | Process table (ps) | 28 |
 | Kernel and app logs (dmesg, logcat) | 13 |

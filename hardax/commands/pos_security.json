@@ -86,7 +86,7 @@
     {
       "category": "POS_SECURITY",
       "label": "Remote Desktop Ports",
-      "command": "netstat -tlnp 2>/dev/null | grep -E ':(3389|5900|5901|5800|22|5555|4444)[^0-9]' | grep 'LISTEN'",
+      "command": "L=$(netstat -tlnp 2>/dev/null); if [ -n \"$L\" ]; then printf '%s\\n' \"$L\" | grep -E ':(3389|5900|5901|5800|22|5555|4444)[^0-9]' | grep 'LISTEN'; exit 0; fi; S=$(ss -tlnp 2>/dev/null); if [ -n \"$S\" ]; then printf '%s\\n' \"$S\" | grep -E ':(3389|5900|5901|5800|22|5555|4444)[^0-9]'; exit 0; fi; echo \"UNMEASURED neither netstat nor ss returned a socket listing\"",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "PCI-DSS 2.2.7: RDP(:3389)/VNC(:5900-5901,:5800)/SSH(:22)/ADB-net(:5555) must be closed. :4444 included as Metasploit/reverse-shell indicator - verify manually if flagged.",
@@ -96,7 +96,7 @@
     {
       "category": "POS_SECURITY",
       "label": "Suspicious Processes - Memory Tools",
-      "command": "(ps -A -o cmd 2>/dev/null || /system/bin/ps -A -o cmd) | grep -iE '(^|[^[:alnum:]_])memdump([^[:alnum:]_]|$)|(^|[^[:alnum:]_])memscrap([^[:alnum:]_]|$)|(^|[^[:alnum:]_])tcpdump([^[:alnum:]_]|$)|(^|[^[:alnum:]_])strace([^[:alnum:]_]|$)|(^|[^[:alnum:]_])ltrace([^[:alnum:]_]|$)' | grep -ivE 'dumpstate|dumpsys|dumpcrash|tombstoned|incidentd' | grep -v grep",
+      "command": "P=$( (ps -A -o cmd 2>/dev/null || /system/bin/ps -A -o cmd 2>/dev/null) ); if [ -z \"$P\" ]; then echo \"UNMEASURED no process listing available from this context\"; exit 0; fi; printf '%s\\n' \"$P\" | grep -iE '(^|[^[:alnum:]_])memdump([^[:alnum:]_]|$)|(^|[^[:alnum:]_])memscrap([^[:alnum:]_]|$)|(^|[^[:alnum:]_])tcpdump([^[:alnum:]_]|$)|(^|[^[:alnum:]_])strace([^[:alnum:]_]|$)|(^|[^[:alnum:]_])ltrace([^[:alnum:]_]|$)' | grep -ivE 'dumpstate|dumpsys|dumpcrash|tombstoned|incidentd' | grep -v grep",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "Memory dumping tools detected - potential RAM scraping malware indicator",
@@ -106,7 +106,7 @@
     {
       "category": "POS_SECURITY",
       "label": "Suspicious Processes - Known POS Malware",
-      "command": "(ps -A -o cmd 2>/dev/null || /system/bin/ps -A -o cmd) | grep -iE 'rdasrv|blackpos|alina|vskimmer|dexter|treasurehunt|fastpos|rawpos|posei|backoff|jackpos|punkey|multigrain|centerpos|malumpos' | grep -v grep",
+      "command": "P=$( (ps -A -o cmd 2>/dev/null || /system/bin/ps -A -o cmd 2>/dev/null) ); if [ -z \"$P\" ]; then echo \"UNMEASURED no process listing available from this context\"; exit 0; fi; printf '%s\\n' \"$P\" | grep -iE 'rdasrv|blackpos|alina|vskimmer|dexter|treasurehunt|fastpos|rawpos|posei|backoff|jackpos|punkey|multigrain|centerpos|malumpos' | grep -v grep",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "Known POS malware process names detected",
@@ -183,7 +183,7 @@
     {
       "category": "POS_SECURITY",
       "label": "Screen Recording Process Active",
-      "command": "(ps -A -o cmd 2>/dev/null || /system/bin/ps -A -o cmd) | grep -iE 'screenrecord|scrcpy|minicap|wfirefly|recordScreen' | grep -v grep",
+      "command": "P=$( (ps -A -o cmd 2>/dev/null || /system/bin/ps -A -o cmd 2>/dev/null) ); if [ -z \"$P\" ]; then echo \"UNMEASURED no process listing available from this context\"; exit 0; fi; printf '%s\\n' \"$P\" | grep -iE 'screenrecord|scrcpy|minicap|wfirefly|recordScreen' | grep -v grep",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "Screen recording tool detected - may capture card data or PIN entry on POS terminal",
@@ -193,7 +193,7 @@
     {
       "category": "POS_SECURITY",
       "label": "NFC Relay Attack Tools",
-      "command": "(ps -A -o cmd 2>/dev/null || /system/bin/ps -A -o cmd) | grep -iE 'nfcrelay|nfcgate|nfcproxy|nfc.relay|supercard|phantomcard' | grep -v grep",
+      "command": "P=$( (ps -A -o cmd 2>/dev/null || /system/bin/ps -A -o cmd 2>/dev/null) ); if [ -z \"$P\" ]; then echo \"UNMEASURED no process listing available from this context\"; exit 0; fi; printf '%s\\n' \"$P\" | grep -iE 'nfcrelay|nfcgate|nfcproxy|nfc.relay|supercard|phantomcard' | grep -v grep",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "NFC relay attack tool detected - intercepts and relays contactless payment data in real-time",
@@ -213,7 +213,7 @@
     {
       "category": "POS_SECURITY",
       "label": "PAX Unsigned Partition Access (CVE-2023-42134)",
-      "command": "ls -la /dev/block/by-name/pax* 2>/dev/null",
+      "command": "R=$(ls -la /dev/block/by-name/pax* 2>&1); case \"$R\" in *\"Permission denied\"*) echo \"UNMEASURED the pax partition nodes not listable from this context\"; exit 0;; esac; printf '%s\\n' \"$R\" | grep -v 'No such file or directory'",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "PAX unsigned partition block device accessible - CVE-2023-42134 allows local code execution via unsigned partition flashing",

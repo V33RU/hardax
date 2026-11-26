@@ -105,7 +105,7 @@
     {
       "category": "STORAGE",
       "label": "Writable System Partition",
-      "command": "mount 2>/dev/null | grep ' /system ' | grep -v 'ro,'",
+      "command": "M=$(mount 2>/dev/null); [ -z \"$M\" ] && M=$(cat /proc/mounts 2>/dev/null); if [ -z \"$M\" ]; then echo \"UNMEASURED neither mount nor /proc/mounts returned a mount table\"; exit 0; fi; printf '%s\\n' \"$M\" | grep ' /system ' | grep -v 'ro,'",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "Detects the /system partition mounted read-write, which allows firmware modification. The mount point is matched with surrounding spaces so it cannot also match /system_ext, /system/vendor or any other path containing the string. The earlier version grepped for '/system' unanchored, so a writable /system_ext was reported here as a writable /system, producing a second critical finding for a partition that was actually read-only and duplicating the dedicated System_ext check.",
@@ -115,7 +115,7 @@
     {
       "category": "STORAGE",
       "label": "Vendor Partition Writable",
-      "command": "mount 2>/dev/null | grep ' /vendor ' | grep -v 'ro,'",
+      "command": "M=$(mount 2>/dev/null); [ -z \"$M\" ] && M=$(cat /proc/mounts 2>/dev/null); if [ -z \"$M\" ]; then echo \"UNMEASURED neither mount nor /proc/mounts returned a mount table\"; exit 0; fi; printf '%s\\n' \"$M\" | grep ' /vendor ' | grep -v 'ro,'",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "Detects the /vendor partition mounted read-write. The mount point is matched with surrounding spaces so it cannot also match /vendor_dlkm, /vendor/odm or any other path containing the string, which the earlier unanchored grep did.",

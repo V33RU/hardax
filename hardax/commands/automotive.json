@@ -49,7 +49,7 @@
     {
       "category": "AUTOMOTIVE",
       "label": "CAN Bus Interface Exposed",
-      "command": "ls /dev/can* /sys/class/net/can* /sys/class/net/vcan* 2>/dev/null",
+      "command": "R=$(ls /dev/can* /sys/class/net/can* /sys/class/net/vcan* 2>&1); case \"$R\" in *\"Permission denied\"*) echo \"UNMEASURED the CAN interface nodes not listable from this context\"; exit 0;; esac; printf '%s\\n' \"$R\" | grep -v 'No such file or directory'",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "CAN bus interface accessible from Android - CRITICAL if exposed!",
@@ -78,7 +78,7 @@
     {
       "category": "AUTOMOTIVE",
       "label": "Vehicle Control Permissions",
-      "command": "timeout 20 dumpsys package 2>/dev/null | grep -B4 -E 'CAR_CONTROL|CAR_SPEED|CAR_ENERGY|CAR_POWERTRAIN' | grep -oE '^Package \\[[^]]+\\]' | sort -u | head -5",
+      "command": "D=$(timeout 20 dumpsys package 2>/dev/null); case \"$D\" in \"\"|*\"Can't find service\"*|*\"Failure calling service\"*|*\"Failed transaction\"*|*\"Found 0 services\"*) echo \"UNMEASURED dumpsys package did not answer\"; exit 0;; esac; printf '%s\\n' \"$D\" | grep -B4 -E 'CAR_CONTROL|CAR_SPEED|CAR_ENERGY|CAR_POWERTRAIN' | grep -oE '^Package \\[[^]]+\\]' | sort -u | head -5",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "Lists packages that hold vehicle control permissions. The earlier version grepped the whole package dump for the permission names, which matches the permission *declaration* block that Google Play services publishes on every phone, so it reported a critical finding on any device with GMS installed. Verified on a reference Android device where the only match was the 'Permission [com.google.android.gms.permission.CAR_SPEED]' declaration and no package held it.",

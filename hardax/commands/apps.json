@@ -109,7 +109,7 @@
     {
       "category": "APPS",
       "label": "Root Access (su)",
-      "command": "su -c 'id' 2>/dev/null | grep -q 'uid=0' && echo 'ROOT_ACTIVE' || which su 2>/dev/null | grep -v '/system/bin/su'",
+      "command": "if su -c 'id' 2>/dev/null | grep -q 'uid=0'; then echo 'ROOT_ACTIVE'; exit 0; fi; W=$(which su 2>/dev/null); if [ -z \"$W\" ] && ! which ls >/dev/null 2>&1; then echo \"UNMEASURED which is unavailable, so PATH could not be searched for an su binary\"; exit 0; fi; printf '%s\\n' \"$W\" | grep -v '/system/bin/su'",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "Check for actual root shell access (excludes Samsung system su)",
@@ -168,7 +168,7 @@
     {
       "category": "APPS",
       "label": "Telnet Daemon",
-      "command": "(ps -A 2>/dev/null || /system/bin/ps -A) | grep -iE 'telnetd|busybox.*telnet'",
+      "command": "P=$( (ps -A 2>/dev/null || /system/bin/ps -A 2>/dev/null) ); if [ -z \"$P\" ]; then echo \"UNMEASURED no process listing available from this context\"; exit 0; fi; printf '%s\\n' \"$P\" | grep -iE 'telnetd|busybox.*telnet'",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "Telnet daemon running - INSECURE!",
@@ -178,7 +178,7 @@
     {
       "category": "APPS",
       "label": "FTP Daemon",
-      "command": "(ps -A 2>/dev/null || /system/bin/ps -A) | grep -iE 'ftpd|vsftpd|proftpd|busybox.*ftp'",
+      "command": "P=$( (ps -A 2>/dev/null || /system/bin/ps -A 2>/dev/null) ); if [ -z \"$P\" ]; then echo \"UNMEASURED no process listing available from this context\"; exit 0; fi; printf '%s\\n' \"$P\" | grep -iE 'ftpd|vsftpd|proftpd|busybox.*ftp'",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "FTP daemon running - credentials in plaintext!",

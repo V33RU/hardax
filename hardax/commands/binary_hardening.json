@@ -14,7 +14,7 @@
       "id": "BIN-002",
       "category": "BINARY_HARDENING",
       "label": "Kernel ASLR Boot Config",
-      "command": "cat /proc/cmdline 2>/dev/null | grep -o -E 'norandmaps|nokaslr' | head -1",
+      "command": "C=$(cat /proc/cmdline 2>/dev/null); if [ -z \"$C\" ]; then echo \"UNMEASURED /proc/cmdline is not readable, so the kernel command line was not established\"; exit 0; fi; printf '%s\\n' \"$C\" | grep -o -E 'norandmaps|nokaslr' | head -1",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "Kernel boot parameters must not contain norandmaps or nokaslr flags which disable ASLR/KASLR.",

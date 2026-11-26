@@ -111,7 +111,7 @@
     {
       "category": "CERTIFICATE_AUDIT",
       "label": "User-Installed Certificate List (user 0)",
-      "command": "ls /data/misc/user/0/cacerts-added/ 2>/dev/null",
+      "command": "R=$(ls /data/misc/user/0/cacerts-added/ 2>&1); case \"$R\" in *\"Permission denied\"*) echo \"UNMEASURED /data/misc/user/0/cacerts-added not listable from this context\"; exit 0;; esac; printf '%s\\n' \"$R\" | grep -v 'No such file or directory'",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "List of user-installed CA certificates for primary user (should be empty)",
@@ -120,7 +120,7 @@
     {
       "category": "CERTIFICATE_AUDIT",
       "label": "User-Installed Certificate List (all users)",
-      "command": "find /data/misc/user -type f -path '*/cacerts-added/*' 2>/dev/null",
+      "command": "R=$(find /data/misc/user -type f -path '*/cacerts-added/*' 2>&1); D=$(printf '%s\\n' \"$R\" | grep -c 'Permission denied'); F=$(printf '%s\\n' \"$R\" | grep -v 'Permission denied' | grep '^/' | head -20); N=$(printf '%s\\n' \"$F\" | grep -c '^/'); if [ \"${N:-0}\" = \"0\" ] && [ \"${D:-0}\" != \"0\" ]; then echo \"UNMEASURED user_certs=0 but ${D} path(s) denied while walking /data/misc/user\"; exit 0; fi; printf '%s\\n' \"$F\"",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "List user-installed CA certificates across all users (should be empty)",
@@ -129,7 +129,7 @@
     {
       "category": "CERTIFICATE_AUDIT",
       "label": "Legacy User-Installed Certificate List (/data/misc/keychain/cacerts-added/)",
-      "command": "ls /data/misc/keychain/cacerts-added/ 2>/dev/null",
+      "command": "R=$(ls /data/misc/keychain/cacerts-added/ 2>&1); case \"$R\" in *\"Permission denied\"*) echo \"UNMEASURED /data/misc/keychain/cacerts-added not listable from this context\"; exit 0;; esac; printf '%s\\n' \"$R\" | grep -v 'No such file or directory'",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "Legacy path listing for user-installed CAs (older Android) - should be empty",
@@ -138,7 +138,7 @@
     {
       "category": "CERTIFICATE_AUDIT",
       "label": "Certificate Pinning Bypass Apps",
-      "command": "pm list packages 2>/dev/null | grep -iE 'sslunpin|trustme|justtrustme|unpinner|certpinner'",
+      "command": "D=$(pm list packages 2>/dev/null); case \"$D\" in \"\"|*\"Can't find service\"*|*\"Failure calling service\"*|*\"Failed transaction\"*|*\"Found 0 services\"*) echo \"UNMEASURED pm list packages did not answer\"; exit 0;; esac; printf '%s\\n' \"$D\" | grep -iE 'sslunpin|trustme|justtrustme|unpinner|certpinner'",
       "safe_pattern": "^$",
       "level": "critical",
       "description": "Apps known to bypass SSL/TLS certificate pinning - none should be installed",

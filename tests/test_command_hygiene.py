@@ -66,7 +66,12 @@ def test_tree_searches_do_not_hide_an_incomplete_walk():
     offenders = []
     for c in load_all_checks():
         cmd = c["command"]
-        if not tree.search(cmd) or not c.get("empty_is_safe"):
+        # empty_is_safe and a safe_pattern that matches the empty string are
+        # the same policy decision, one declared and one not. The flag version
+        # was covered here from the start; the pattern version was the way
+        # round it, and is how checks kept passing a tree they never read.
+        if not tree.search(cmd) or not (c.get("empty_is_safe")
+                                        or accepts_empty_output(c)):
             continue
         head = cmd.partition("|")[0]
         if "2>/dev/null" in head:
@@ -477,3 +482,176 @@ def test_binder_output_is_not_counted_without_a_guard():
     assert not offenders, (
         "binder output counted without checking the service answered:\n"
         + "\n".join(sorted(set(offenders))))
+
+
+def accepts_empty_output(check):
+    """True when the check's safe_pattern matches no output at all.
+
+    `safe_pattern: "^$"` and `empty_is_safe: true` say the same thing, that
+    producing nothing is the secure result. Only the second is a declared
+    flag, so every policy written against the flag silently exempted the
+    first. That is how this class survived the v6.2.0 engine rework.
+    """
+    pat = check.get("safe_pattern", "")
+    if not pat:
+        return False
+    try:
+        return bool(re.search(pat, "", re.IGNORECASE | re.MULTILINE | re.DOTALL))
+    except re.error:
+        return False
+
+
+def _suppresses_stderr(cmd):
+    return "2>/dev/null" in cmd or "2>&1" in cmd
+
+
+def _declares_unmeasured(cmd):
+    return bool(re.search(
+        r"UNMEASURED|NOT_OBSERVABLE|NOT_DETERMINED|NOT_APPLICABLE", cmd))
+
+
+def _has_shape(c):
+    return (c["level"] in FAILABLE + ("low",)
+            and accepts_empty_output(c)
+            and not _declares_unmeasured(c["command"])
+            and _suppresses_stderr(c["command"]))
+
+
+# Checks that still accept no output as secure while discarding the stderr
+# that would have said whether the probe ran. This list may only shrink. It
+# is not an exemption: it is the backlog, written down so the number is
+# visible and so a NEW check cannot join it.
+#
+# A check leaves the list by giving its enumeration a discriminator. Which one
+# depends on the probe, and there is one per shape:
+#
+#   process table   capture `ps -A` once; empty means no listing was obtained
+#   socket table    netstat and ss always print a header, so empty means the
+#                   tool did not run
+#   directory       keep stderr: "No such file" is genuinely clean,
+#                   "Permission denied" is not
+#   tree walk       keep stderr and count the refusals, as SUID Binaries does
+#   mount table     empty from both `mount` and /proc/mounts means no table
+#   property        probe a property every build sets; a dead getprop cannot
+#                   be read as "unset"
+#   framework tool  the `case "$D" in ""|*"Can't find service"*` idiom
+#
+# A per-property SELinux denial stays indistinguishable from an unset
+# property, because getprop prints nothing and exits 0 either way. That is a
+# platform limit, not a backlog item.
+EMPTY_IS_SECURE_BACKLOG = frozenset([
+    ("adb_security.json", "USB Debugging User Notification (persist.adb.notify)"),
+    ("apps.json", "Apps Not From Play Store"),
+    ("apps.json", "Apps Requesting QUERY_ALL_PACKAGES"),
+    ("apps.json", "Apps Requesting REQUEST_INSTALL_PACKAGES"),
+    ("apps.json", "Backup-Enabled Apps (allowBackup)"),
+    ("apps.json", "Debuggable Apps (Strict)"),
+    ("apps.json", "Overlay Permission (SYSTEM_ALERT_WINDOW)"),
+    ("apps.json", "System Apps Signed with v1-only Signature Scheme"),
+    ("apps.json", "Third-party Shared UID Packages"),
+    ("apps.json", "Unapproved APKs in /data/local/tmp"),
+    ("apps.json", "Web Server Process"),
+    ("apps.json", "Xposed Framework"),
+    ("automotive.json", "Bluetooth OBD Adapters"),
+    ("automotive.json", "OBD-II Service Running"),
+    ("automotive.json", "Third-Party OBD Apps"),
+    ("boot_security.json", "Boot Mode Status"),
+    ("certificate_audit.json", "Global Proxy Host"),
+    ("cryptography.json", "API Keys in Files"),
+    ("cryptography.json", "Credential Strings in Local Databases"),
+    ("cryptography.json", "Default Credential Files"),
+    ("cryptography.json", "Hardcoded Passwords in Config"),
+    ("cryptography.json", "Hardcoded URLs with Credentials"),
+    ("cryptography.json", "Private Keys Exposed"),
+    ("cve_indicators.json", "Qualcomm msm_perf / perf Privilege Escalation (CVE-2019-10567)"),
+    ("cve_indicators.json", "WebView Debugging Enabled (debug.webview)"),
+    ("device_management.json", "Guest Account Exists"),
+    ("input.json", "Enabled IMEs Holding INTERNET Permission"),
+    ("input.json", "No 3rd party keyboards installed"),
+    ("malware.json", "APatch Root Framework"),
+    ("malware.json", "KernelSU Root Framework"),
+    ("malware.json", "Sensitive/Malicious Files (Recursive)"),
+    ("medical.json", "IEEE 11073 PHD Bluetooth Pairing Mode"),
+    ("medical.json", "Log Files with PHI Risk"),
+    ("medical.json", "Unencrypted PHI Indicators"),
+    ("modern_android.json", "Foreground Service Type Declared (Android 14+)"),
+    ("modern_android.json", "Granular Media Permissions Granted (READ_MEDIA_*)"),
+    ("modern_android.json", "Local Network Access Permission Grants (Android 17+)"),
+    ("network.json", "AWS SDK/Config"),
+    ("network.json", "Active External Connections (ESTABLISHED)"),
+    ("network.json", "Azure IoT Config"),
+    ("network.json", "CoAP Service (5683/5684)"),
+    ("network.json", "Common TCP Ports Exposed (IPv4)"),
+    ("network.json", "Common TCP Ports Exposed (IPv6, Warning)"),
+    ("network.json", "HTTP Server Running"),
+    ("network.json", "High Port Listeners (3000+)"),
+    ("network.json", "MQTT Broker (1883/8883)"),
+    ("network.json", "Remote Management Ports"),
+    ("network.json", "SSH Service"),
+    ("network.json", "UDP Ports 123, 161, 162, 5353 Open (IPv4)"),
+    ("network.json", "UDP Ports 123, 161, 162, 5353 Open (IPv6)"),
+    ("network.json", "UPnP Service (1900)"),
+    ("nfc_security.json", "NFC Tag Write Protection Default"),
+    ("partition.json", "Persist Partition Writable"),
+    ("partition.json", "Sideloading Partition (ota_package)"),
+    ("pos_security.json", "Clipboard Manager Apps"),
+    ("pos_security.json", "Dangerous Permission - CAMERA"),
+    ("pos_security.json", "Log Files with Card Patterns"),
+    ("pos_security.json", "PAN Data in SQLite Databases"),
+    ("privacy.json", "Sensitive Data in Logs"),
+    ("storage.json", "Swap Partition Active"),
+    ("system.json", "Emulator Detection (QEMU)"),
+    ("system.json", "High CPU Usage Processes"),
+    ("system.json", "KASLR (Kernel Address Space Layout Randomization)"),
+    ("system.json", "Listening on All Interfaces"),
+    ("system.json", "Manufacturer Default Unchanged"),
+    ("system.json", "Third-Party App Stores"),
+    ("system.json", "Unusual Files in /sdcard/"),
+    ("system.json", "Virtual Hardware Detection"),
+    ("system.json", "Wi-Fi Direct Disabled (WFD)"),
+    ("usb_security.json", "Kernel Console Enabled"),
+])
+
+
+def test_empty_output_is_not_accepted_as_secure_without_a_discriminator():
+    """A failable check must not read "no output" as "nothing wrong" unless it
+    established that the probe ran.
+
+    Found by running every check twice: once against a tree it could read and
+    once with the same paths at mode 000. Eleven reported a finding in the
+    first case and SAFE in the second, on identical device state, purely
+    because the read was refused. `ADB Network Port (5555)` was worse than
+    blind: `grep ':5555([^0-9]|$)'` is ERE syntax handed to a BRE grep, where
+    `(` and `|` are literals, so it could not match an open 5555 at all.
+
+    The rule is not "empty is never safe". For most of these, empty genuinely
+    is the right answer most of the time, and the conversions changed no
+    verdict on a device that answers. The rule is that emptiness counts as
+    evidence only once the enumeration is known to have happened.
+    """
+    offenders = ["  %s [%s] %s" % (c["_file"], c["level"], c["label"])
+                 for c in load_all_checks()
+                 if _has_shape(c)
+                 and (c["_file"], c["label"]) not in EMPTY_IS_SECURE_BACKLOG]
+    assert not offenders, (
+        "%d check(s) accept no output as secure while suppressing the stderr "
+        "that would say whether the probe ran.\nGive the enumeration a "
+        "discriminator (see the shape table above EMPTY_IS_SECURE_BACKLOG), "
+        "or if the probe cannot fail, drop the redirect:\n\n%s"
+        % (len(offenders), "\n".join(offenders)))
+
+
+def test_the_backlog_has_no_stale_entries():
+    """Converting a check must remove it from the backlog.
+
+    Without this the list keeps its original length for ever and stops being
+    a measure of anything. A name here that no longer has the shape is a
+    conversion that was done but not recorded.
+    """
+    live = set((c["_file"], c["label"]) for c in load_all_checks()
+               if _has_shape(c))
+    stale = sorted(EMPTY_IS_SECURE_BACKLOG - live)
+    assert not stale, (
+        "%d backlog entry(ies) no longer have the shape. Remove them from "
+        "EMPTY_IS_SECURE_BACKLOG so the count stays honest:\n%s"
+        % (len(stale), "\n".join("  %s / %s" % e for e in stale)))
