@@ -2289,3 +2289,452 @@ def test_inventory_and_the_scoring_checks_do_not_disagree():
     assert _overlay_check(DEVPERM_CHECK)["safe_pattern"] == "."
     assert _overlay_check(HID_CHECK)["level"] == "warning"
     assert _overlay_check(NODEBASE_CHECK)["level"] == "warning"
+
+
+# --- Platform inventory: package, vendor interface and TLS provider --------
+#
+# These five checks report versions rather than score them, for the reason set
+# out in the fifth triage outcome: there is no single correct value. A device
+# at VINTF target-level 5 is not misconfigured, it was launched at that level.
+# So each is `info` with an always-match pattern, and the tests below pin two
+# things: that the probe reports what it actually read, and that a probe which
+# read nothing says so rather than printing a plausible-looking number.
+#
+# The last point is the whole reason these checks exist in this shape. A
+# version scraped out of a stripped native library is not evidence: the same
+# `grep -aoE` that recovers 1.6.43 from libpng and 3.45.1 from sqlite returns
+# nothing for libz and returns 3.14.3 for a libcrypto that is actually 3.0.13,
+# because what it finds is the compatibility table inside the binary, not the
+# build version. A check that printed that number would be a fabricated
+# finding, so no check here does.
+
+PKGVER_CHECK = "Installed Package Version Inventory"
+VINTF_CHECK = "VINTF HAL Interface Versions"
+TLS_CHECK = "TLS Provider Version (Conscrypt APEX)"
+APEXVER_CHECK = "APEX Active Versions and Rollback State"
+PKGCOUNT_CHECK = "Installed Package Count"
+SOCOUNT_CHECK = "Native Library File Count"
+
+# The inventory checks, and the two that were renamed off an SBOM claim they
+# could not support. None of them may be scoreable.
+INVENTORY_CHECKS = (PKGVER_CHECK, VINTF_CHECK, TLS_CHECK, APEXVER_CHECK,
+                    PKGCOUNT_CHECK, SOCOUNT_CHECK)
+
+# apexservice has shipped more than one reply layout, and a parser built for
+# one of them silently reports a single module on the others. All three are
+# captured here so the state machine is pinned against each.
+APEX_PER_LINE = "\n".join(
+    "ApexInfo{apexModuleName: com.android.%s, versionCode: 3500900%02d, "
+    "versionName: 2025-09, isFactory: %s, isActive: true}"
+    % (m, i, "false" if m in ("art", "conscrypt", "media") else "true")
+    for i, m in enumerate(
+        ["adbd", "appsearch", "art", "btservices", "devicelock",
+         "healthfitness", "ipsec", "media", "mediaprovider",
+         "neuralnetworks", "ondevicepersonalization", "os.statsd",
+         "permission", "resolv", "conscrypt", "runtime", "scheduling",
+         "sdkext", "tethering", "uwb"]))
+
+APEX_LEGACY = (
+    "packageName: com.android.adbd; versionCode: 319999900; versionName: ; "
+    "isFactory: true; isActive: true\n"
+    "packageName: com.android.conscrypt; versionCode: 319999901; "
+    "versionName: ; isFactory: false; isActive: true\n")
+
+APEX_MULTILINE = (
+    "ApexInfo{\n  apexModuleName: com.android.adbd\n"
+    "  versionCode: 350090000\n  isFactory: true\n}\n"
+    "ApexInfo{\n  apexModuleName: com.android.conscrypt\n"
+    "  versionCode: 350090002\n  isFactory: false\n}\n")
+
+LSHAL_OUTPUT = (
+    "All binderized services (registered services through hwservicemanager)\n"
+    "Interface\n"
+    "android.hardware.audio@7.1::IDevicesFactory/default\n"
+    "android.hardware.graphics.allocator@4.0::IAllocator/default\n"
+    "android.hardware.graphics.allocator.IAllocator/default\n"
+    "android.hardware.security.keymint.IKeyMintDevice/default\n"
+    # the same instance listed twice, as lshal does across its sections
+    "android.hardware.audio@7.1::IDevicesFactory/default\n")
+
+VINTF_MANIFEST = (
+    '<manifest version="7.0" type="device" target-level="7">\n'
+    '  <hal format="hidl"><name>android.hardware.audio</name></hal>\n'
+    '  <hal format="aidl"><name>android.hardware.power</name></hal>\n'
+    "</manifest>\n")
+
+
+def _tooled(tmp_path, label, tools=None, files=None, dirs=(), tag="",
+            stdin_open=False, scripts=None):
+    """Run a check with stub Android tools and a planted root.
+
+    Any tool named in `tools` becomes a shell script printing the given text;
+    every other Android tool on PATH exits 1 with no output, which is how a
+    denied binder call, an absent binary and an SELinux refusal all look to a
+    check. `scripts` installs a verbatim shell script instead, for a tool
+    that has to answer differently per argument. `files` maps an absolute
+    Android path to its contents.
+
+    With `stdin_open` the command runs against a pipe that is never written to
+    and never closed. A `grep` that was given no file argument reads stdin, so
+    a command missing its /dev/null sentinel blocks here instead of returning
+    a wrong answer quietly.
+    """
+    _skip_without_posix_shell()
+    sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
+    from test_denied_device import reroot
+    chk = _overlay_check(label)
+    root = tmp_path / ("inv_" + (tag or "r"))
+    root.mkdir(parents=True, exist_ok=True)
+
+    binp = root / "stub_bin"
+    binp.mkdir(exist_ok=True)
+    for name in ("pm", "cmd", "lshal", "getprop", "dumpsys", "settings"):
+        body = (tools or {}).get(name)
+        verbatim = (scripts or {}).get(name)
+        if verbatim is not None:
+            script = verbatim
+        elif body is None:
+            script = "#!/bin/sh\nexit 1\n"
+        else:
+            script = "#!/bin/sh\ncat <<'HARDAX_EOF'\n%s\nHARDAX_EOF\n" % body
+        (binp / name).write_text(script)
+        os.chmod(str(binp / name), 0o755)
+
+    for path, text in (files or {}).items():
+        dst = root / path.lstrip("/")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(text)
+    for d in dirs:
+        (root / d.lstrip("/")).mkdir(parents=True, exist_ok=True)
+
+    command = reroot(chk["command"], str(root))
+    # The sentinel must survive the reroot or the hang test below proves
+    # nothing: /dev is an Android root, so a naive rewrite would turn
+    # /dev/null into a path inside the fixture.
+    if "/dev/null" in chk["command"]:
+        assert "/dev/null" in command, "reroot rewrote the /dev/null sentinel"
+
+    env = dict(os.environ, PATH=str(binp) + ":/usr/bin:/bin", LC_ALL="C")
+    kw = {}
+    rfd = wfd = None
+    if stdin_open:
+        rfd, wfd = os.pipe()
+        kw["stdin"] = rfd
+    try:
+        p = subprocess.run(["sh", "-c", command], capture_output=True,
+                           text=True, env=env, timeout=20, **kw)
+    finally:
+        for fd in (rfd, wfd):
+            if fd is not None:
+                os.close(fd)
+    out = p.stdout.strip()
+    return out, bool(re.search(chk["safe_pattern"], out, re.M))
+
+
+# --- installed package inventory ------------------------------------------
+
+PM_VERSIONED = ("package:com.android.settings versionCode:36\n"
+                "package:com.google.android.gms versionCode:252634038\n"
+                "package:com.example.app versionCode:1042")
+
+
+def test_package_inventory_counts_packages_and_versioncodes(tmp_path):
+    out, safe = _tooled(tmp_path, PKGVER_CHECK,
+                        tools={"pm": PM_VERSIONED}, tag="pkgok")
+    assert safe, out
+    assert "total=3" in out, out
+    assert "with_versioncode=3" in out, out
+
+
+def test_package_inventory_survives_a_platform_without_the_flag(tmp_path):
+    """--show-versioncode arrived in API 26.
+
+    On an older platform `pm` rejects the flag, and the check has to fall back
+    to the names alone and record that no versions were collected, rather than
+    reporting zero packages installed on a device that has plenty.
+    """
+    pm = ("#!/bin/sh\n"
+          "case \"$*\" in\n"
+          "  *--show-versioncode*) echo 'Error: Unknown option: "
+          "--show-versioncode' >&2; exit 1;;\n"
+          "  'list packages') echo package:com.android.settings; "
+          "echo package:com.example.app;;\n"
+          "  'list packages -s') echo package:com.android.settings;;\n"
+          "  'list packages -3') echo package:com.example.app;;\n"
+          "esac\n")
+    out, safe = _tooled(tmp_path, PKGVER_CHECK, scripts={"pm": pm}, tag="pkgold")
+    assert safe, out
+    assert not out.startswith("UNMEASURED"), out
+    assert "total=2" in out, out
+    assert "with_versioncode=0" in out, out
+    assert "system=1" in out and "third_party=1" in out, out
+
+
+def test_package_inventory_is_unmeasured_when_pm_is_denied(tmp_path):
+    out, _ = _tooled(tmp_path, PKGVER_CHECK, tag="pkgdenied")
+    assert out.startswith("UNMEASURED"), out
+    assert _status_for_label(PKGVER_CHECK, out) == "VERIFY"
+
+
+def test_an_error_reply_is_not_counted_as_a_package_list(tmp_path):
+    """The guard is a shape test, not an error blacklist.
+
+    `pm` can exit 0 and print a usage message, an exception trace or a binder
+    complaint, and every new wording would slip past a list of known error
+    strings. Requiring a line that starts with `package:` before counting
+    anything means an unrecognised reply reports UNMEASURED instead of
+    counting error lines as installed packages.
+    """
+    for reply in ("Error: Unknown option",
+                  "cmd: Can't find service: package",
+                  "java.lang.SecurityException: no permission",
+                  "Exception occurred while executing 'list':"):
+        out, _ = _tooled(tmp_path, PKGVER_CHECK, tools={"pm": reply},
+                         tag="pkgerr" + str(abs(hash(reply))))
+        assert out.startswith("UNMEASURED"), (reply, out)
+        assert _status_for_label(PKGVER_CHECK, out) == "VERIFY", (reply, out)
+
+
+# --- vendor interface -----------------------------------------------------
+
+def test_vintf_reports_the_manifest_target_level(tmp_path):
+    out, safe = _tooled(tmp_path, VINTF_CHECK,
+                        files={"/vendor/etc/vintf/manifest.xml": VINTF_MANIFEST},
+                        tag="vtl")
+    assert safe, out
+    assert "target_level=7" in out, out
+
+
+def test_vintf_counts_manifest_fragments_as_well_as_the_main_manifest(tmp_path):
+    """Vendors split HAL declarations into /vendor/etc/vintf/manifest/*.xml.
+
+    Reading only manifest.xml undercounts every device that uses fragments,
+    which is most of them, so the fragment directory is part of the evidence.
+    """
+    out, _ = _tooled(
+        tmp_path, VINTF_CHECK,
+        files={"/vendor/etc/vintf/manifest.xml": VINTF_MANIFEST,
+               "/vendor/etc/vintf/manifest/foo.xml":
+                   '<manifest><hal format="aidl">'
+                   "<name>vendor.foo.bar</name></hal></manifest>\n"},
+        tag="vfrag")
+    assert "manifest_hals=3" in out, out
+
+
+def test_vintf_counts_distinct_runtime_hal_instances(tmp_path):
+    """lshal lists HIDL and AIDL differently and repeats instances.
+
+    HIDL appears as pkg@1.0::IFoo/default and AIDL as pkg.IFoo/default, and
+    the same instance is printed under more than one section heading. The
+    count has to cover both spellings and deduplicate, or it reports a number
+    that depends on how many sections lshal happened to print.
+    """
+    out, _ = _tooled(tmp_path, VINTF_CHECK, tools={"lshal": LSHAL_OUTPUT},
+                     tag="vlshal")
+    assert "runtime_hals=4" in out, out
+
+
+def test_vintf_reports_partial_evidence_rather_than_giving_up(tmp_path):
+    """A readable property with an unreadable manifest is still evidence."""
+    out, safe = _tooled(tmp_path, VINTF_CHECK, tools={"getprop": "35"},
+                        tag="vpartial")
+    assert safe, out
+    assert not out.startswith("UNMEASURED"), out
+    assert "manifest_hals=0" in out, out
+    assert "vndk=35" in out, out
+
+
+def test_vintf_is_unmeasured_when_nothing_answers(tmp_path):
+    out, _ = _tooled(tmp_path, VINTF_CHECK, tag="vdenied")
+    assert out.startswith("UNMEASURED"), out
+    assert _status_for_label(VINTF_CHECK, out) == "VERIFY"
+
+
+def test_vintf_does_not_read_stdin_when_no_manifest_is_present(tmp_path):
+    """A grep with no file argument reads stdin and blocks.
+
+    The manifest list is built by globbing, so on a device where none of the
+    paths exist the variable is empty and `grep -ho pat $F` is left with no
+    file operand. Under adb that hangs the transport until the check times
+    out, which is why the command carries /dev/null as a sentinel operand.
+    Run against a pipe nobody writes to, a missing sentinel raises
+    TimeoutExpired here instead of being invisible.
+    """
+    out, _ = _tooled(tmp_path, VINTF_CHECK, tag="vstdin", stdin_open=True)
+    assert out.startswith("UNMEASURED"), out
+
+
+# --- TLS provider ---------------------------------------------------------
+
+def test_tls_provider_reports_the_conscrypt_version_not_another_modules(tmp_path):
+    """Conscrypt is the fifteenth record and carries its own versionCode.
+
+    The failure this pins is picking up whichever versionCode the parser saw
+    last, which on the captured reply would report com.android.art's version
+    as the TLS stack's.
+    """
+    out, safe = _tooled(tmp_path, TLS_CHECK, tools={"cmd": APEX_PER_LINE},
+                        tag="tlsapex")
+    assert safe, out
+    assert "tls_provider=conscrypt_apex" in out, out
+    assert "apex_version=350090014" in out, out
+
+
+def test_tls_provider_falls_back_to_the_versioned_mount(tmp_path):
+    out, safe = _tooled(tmp_path, TLS_CHECK,
+                        dirs=("/apex/com.android.conscrypt@350090002",
+                              "/apex/com.android.conscrypt"),
+                        tag="tlsmount")
+    assert safe, out
+    assert "apex_version=350090002" in out, out
+
+
+def test_tls_provider_reports_a_platform_bundled_stack(tmp_path):
+    """Before the conscrypt APEX the TLS stack moved only with a full OTA.
+
+    That is a materially different exposure from an updatable module and the
+    check has to distinguish it, not report the version as unknown.
+    """
+    out, safe = _tooled(tmp_path, TLS_CHECK,
+                        files={"/system/lib64/libssl.so": "",
+                               "/system/lib64/libcrypto.so": ""},
+                        tag="tlsbundled")
+    assert safe, out
+    assert "tls_provider=platform_bundled" in out, out
+    assert "system_libs=2" in out, out
+
+
+def test_tls_provider_is_unmeasured_when_nothing_is_readable(tmp_path):
+    out, _ = _tooled(tmp_path, TLS_CHECK, tag="tlsdenied")
+    assert out.startswith("UNMEASURED"), out
+    assert _status_for_label(TLS_CHECK, out) == "VERIFY"
+
+
+def test_tls_provider_never_prints_an_openssl_version(tmp_path):
+    """Android ships BoringSSL, which has no release version at all.
+
+    Upstream tracks it by commit, so there is no x.y.z to report and any
+    dotted version in this check's output would be invented. The APEX
+    versionCode is a bare integer by construction, and the check must not
+    grow a scrape of the library's own strings: that technique returns
+    nothing for libz and the wrong number for libcrypto.
+    """
+    chk = _overlay_check(TLS_CHECK)
+    assert "OpenSSL" not in chk["command"], chk["command"]
+    assert "grep -ao" not in chk["command"], chk["command"]
+    for tag, kw in (("ossl1", {"tools": {"cmd": APEX_PER_LINE}}),
+                    ("ossl2", {"files": {"/system/lib64/libssl.so": ""}}),
+                    ("ossl3", {})):
+        out, _ = _tooled(tmp_path, TLS_CHECK, tag=tag, **kw)
+        v = re.search(r"apex_version=([^\s]+)", out)
+        if v and v.group(1) not in ("unset", "none"):
+            assert re.fullmatch(r"[0-9]+", v.group(1)), out
+
+
+# --- APEX active versions -------------------------------------------------
+
+def test_apex_version_list_is_not_truncated(tmp_path):
+    """Regression guard on `head -12`.
+
+    The shipped form of this check sliced the first twelve lines off the
+    apexservice reply. On a current build that is the first two or three
+    records, and conscrypt sits fifteenth, so the one module whose version
+    answers which TLS code is running was cut out of the result. The reply
+    below carries twenty modules with conscrypt among the later ones.
+    """
+    chk = _overlay_check(APEXVER_CHECK)
+    assert "head -12" not in chk["command"].split("grep ':false$'")[0], \
+        "the truncating slice is back in front of the version extraction"
+    out, safe = _tooled(tmp_path, APEXVER_CHECK, tools={"cmd": APEX_PER_LINE},
+                        tag="apexfull")
+    assert safe, out
+    assert "apex_count=20" in out, out
+    assert "conscrypt@350090014" in out, out
+
+
+def test_apex_reports_modules_updated_away_from_factory(tmp_path):
+    """isFactory=false is the interesting state.
+
+    It marks the modules no longer at the version the OTA shipped, which is
+    where a rollback or a pin shows up.
+    """
+    out, _ = _tooled(tmp_path, APEXVER_CHECK, tools={"cmd": APEX_PER_LINE},
+                     tag="apexupd")
+    assert "updated=3" in out, out
+    for m in ("art", "conscrypt", "media"):
+        assert "com.android.%s@" % m in out, (m, out)
+    assert "com.android.adbd@" not in out, out
+
+
+@pytest.mark.parametrize("name,reply,count", [
+    ("legacy", APEX_LEGACY, 2),
+    ("multiline", APEX_MULTILINE, 2),
+])
+def test_apex_parser_handles_every_captured_reply_layout(tmp_path, name,
+                                                         reply, count):
+    """One record per line and a multi-line record must both parse.
+
+    A fixed record separator gets one of them wrong: splitting on `}` folds
+    the legacy semicolon format into a single record and reports one module
+    where there are two.
+    """
+    out, _ = _tooled(tmp_path, APEXVER_CHECK, tools={"cmd": reply},
+                     tag="apex" + name)
+    assert "apex_count=%d" % count in out, out
+    assert "conscrypt@" in out, out
+
+
+def test_apex_falls_back_to_unversioned_bind_mounts(tmp_path):
+    """Only the bind mounts are listable from some shells.
+
+    Then the names are evidence and the versions are not, so the check says
+    which it got rather than printing a version it did not read.
+    """
+    out, safe = _tooled(tmp_path, APEXVER_CHECK,
+                        dirs=("/apex/com.android.conscrypt",
+                              "/apex/com.android.art"),
+                        tag="apexbind")
+    assert safe, out
+    assert "apex_versions=UNVERSIONED" in out, out
+    assert "com.android.conscrypt" in out, out
+
+
+def test_apex_is_unmeasured_when_apexservice_and_apex_are_both_gone(tmp_path):
+    out, _ = _tooled(tmp_path, APEXVER_CHECK, tag="apexdenied")
+    assert out.startswith("UNMEASURED"), out
+    assert _status_for_label(APEXVER_CHECK, out) == "VERIFY"
+
+
+# --- the inventory contract -----------------------------------------------
+
+@pytest.mark.parametrize("label", INVENTORY_CHECKS)
+def test_an_inventory_check_cannot_produce_a_finding(label):
+    """No scoreable baseline exists for any of these, so none may score.
+
+    A device at VINTF target-level 5 was launched at that level; a device with
+    400 packages is not misconfigured; a conscrypt versionCode is only
+    meaningful against the version set for that build. Giving any of them a
+    failing pattern would report a finding on devices that are correctly
+    configured, which is the defect the fifth triage outcome exists to catch.
+    """
+    chk = _overlay_check(label)
+    assert chk["level"] == "info", (label, chk["level"])
+    assert chk["safe_pattern"] in hardax.ALWAYS_MATCH_PATTERNS, \
+        (label, chk["safe_pattern"])
+
+
+@pytest.mark.parametrize("label", [PKGCOUNT_CHECK, SOCOUNT_CHECK])
+def test_the_renamed_counts_no_longer_claim_to_be_a_bill_of_materials(label):
+    """`pm list packages -f | wc -l` counts APKs and nothing else.
+
+    It carries no version even for the packages it does list, and it never
+    reaches the native layer, so the TLS stack, zlib, sqlite and the codecs
+    are absent from it. Labelling that an SBOM, and citing an FDA premarket
+    requirement next to it, asserted a deliverable the probe cannot produce.
+    """
+    chk = _overlay_check(label)
+    assert "Count" in chk["label"], chk["label"]
+    assert "SBOM" not in chk["label"], chk["label"]
+    assert "Bill of Materials" not in chk["label"], chk["label"]
+    assert "FDA" not in chk["description"], chk["description"]
+    assert "FDA" not in chk.get("remediation", ""), chk.get("remediation")
