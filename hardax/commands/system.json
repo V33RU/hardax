@@ -462,21 +462,21 @@
     },
     {
       "category": "SYSTEM",
-      "label": "Software Bill of Materials (SBOM)",
+      "label": "Installed Package Count",
       "command": "D=$(pm list packages -f 2>/dev/null); case \"$D\" in \"\"|*\"Can't find service\"*|*\"Failure calling service\"*|*\"Failed transaction\"*|*\"does not exist\"*|*\"Found 0 services\"*) echo \"UNMEASURED pm list packages -f did not answer\";; *) printf '%s\\n' \"$D\" | wc -l;; esac",
       "safe_pattern": ".",
       "level": "info",
-      "description": "Total packages - FDA requires SBOM for premarket submissions",
-      "remediation": "Informational. Export the full package list with: pm list packages -f > sbom_packages.txt for SBOM tracking."
+      "description": "Counts the installed application packages. This is a count of APKs and nothing more: it carries no version, and it does not reach the native layer, so it is not a bill of materials and is not presented as one. For versions see Installed Package Version Inventory; for the native layer see TLS Provider Version and VINTF HAL Interface Versions.",
+      "remediation": "No action. A high count is an attack-surface observation, not a finding. Export the list for the audit record with: pm list packages -f > packages.txt"
     },
     {
       "category": "SYSTEM",
-      "label": "Third-Party Libraries",
+      "label": "Native Library File Count",
       "command": "find /system /vendor -name '*.so' 2>/dev/null | wc -l",
       "safe_pattern": ".",
       "level": "info",
-      "description": "Shared libraries count - document for SBOM/vulnerability tracking",
-      "remediation": "Informational. Catalog shared libraries for vulnerability scanning and SBOM documentation."
+      "description": "Counts the .so files present under /system and /vendor. This is a file count, not a component inventory: it says nothing about which library each file is, what version it carries, or whether it is reachable. Android keeps no native package database, so a real native component inventory requires offline analysis of the firmware image. Recorded as a surface measure only.",
+      "remediation": "No action. Record the count as a surface measure. To inventory the native components themselves, analyse the firmware image offline or obtain a vendor-supplied SBOM."
     },
     {
       "category": "SYSTEM",
@@ -1038,6 +1038,32 @@
       "remediation": "No action. Record this with the audit so silicon-specific advisories can be matched to the device.",
       "why": "Vendor CVE applicability cannot be judged without knowing the actual SoC.",
       "risk_if_fail": "Silicon-specific advisories are assessed against the wrong platform."
+    },
+    {
+      "id": "SYS-PKGVER-001",
+      "category": "SYSTEM",
+      "label": "Installed Package Version Inventory",
+      "command": "V=$(pm list packages --show-versioncode 2>/dev/null); printf '%s\\n' \"$V\" | grep -q '^package:' || V=\"\"; if [ -n \"$V\" ]; then T=$(printf '%s\\n' \"$V\" | grep -c '^package:'); VC=$(printf '%s\\n' \"$V\" | grep -c 'versionCode:'); else B=$(pm list packages 2>/dev/null); printf '%s\\n' \"$B\" | grep -q '^package:' || { echo \"UNMEASURED pm list packages did not answer\"; exit 0; }; T=$(printf '%s\\n' \"$B\" | grep -c '^package:'); VC=0; fi; S=$(pm list packages -s 2>/dev/null | grep -c '^package:'); TP=$(pm list packages -3 2>/dev/null | grep -c '^package:'); D=$(pm list packages -d 2>/dev/null | grep -c '^package:'); echo \"pkg_inventory total=${T:-0} with_versioncode=${VC:-0} system=${S:-0} third_party=${TP:-0} disabled=${D:-0}\"",
+      "safe_pattern": ".",
+      "level": "info",
+      "empty_is_safe": false,
+      "description": "Counts the installed application packages and how many of them report a versionCode, split into platform, third-party and disabled. This is the application layer of the device inventory and it is the only layer Android versions in a queryable registry: pm --show-versioncode gives a name and an integer version per package, which is enough to match an app against an advisory. It stops at the APK boundary. Native components (the TLS stack, zlib, sqlite, the media codecs) have no package database on Android and do not appear here, which is why this check is named for what it counts rather than being presented as a bill of materials. with_versioncode below total means the platform predates the flag (API 26) and only names were collected. Recorded as inventory, not scored.",
+      "remediation": "No action. Export the full list for the audit record with: pm list packages -f --show-versioncode > packages.txt. For the native layer see the TLS Provider Version and VINTF HAL Interface Versions checks, and note that a complete native bill of materials requires offline analysis of the firmware image, not on-device probes.",
+      "why": "An application-layer advisory can only be matched to a device if the installed package names and their versionCodes are on record.",
+      "risk_if_fail": "Vulnerable application versions stay in the fleet because nothing recorded which versions were installed."
+    },
+    {
+      "id": "SYS-VINTF-001",
+      "category": "SYSTEM",
+      "label": "VINTF HAL Interface Versions",
+      "command": "F=\"\"; for f in /vendor/etc/vintf/manifest.xml /odm/etc/vintf/manifest.xml /system/etc/vintf/manifest.xml; do [ -r \"$f\" ] && F=\"$F $f\"; done; G=$(ls /vendor/etc/vintf/manifest/*.xml /odm/etc/vintf/manifest/*.xml 2>/dev/null | tr '\\n' ' '); TL=$(grep -ho 'target-level=\"[0-9]*\"' $F /dev/null 2>/dev/null | head -1 | tr -dc 0-9); H=$(grep -ho '<hal' $F $G /dev/null 2>/dev/null | wc -l); L=$(lshal 2>/dev/null | grep -oE '[a-z][a-z0-9_.]+(@[0-9]+\\.[0-9]+::)?I[A-Za-z0-9_]+/[A-Za-z0-9_.-]+' | sort -u | wc -l); VN=$(getprop ro.vndk.version 2>/dev/null); VA=$(getprop ro.vendor.api_level 2>/dev/null); BA=$(getprop ro.board.api_level 2>/dev/null); if [ -z \"$F$G\" ] && [ -z \"$VN$VA$BA\" ] && [ \"${L:-0}\" = \"0\" ]; then echo \"UNMEASURED no VINTF manifest readable, no vendor API level property and lshal silent\"; exit 0; fi; echo \"vintf target_level=${TL:-unset} manifest_hals=${H:-0} runtime_hals=${L:-0} vndk=${VN:-unset} vendor_api=${VA:-unset} board_api=${BA:-unset}\"",
+      "safe_pattern": ".",
+      "level": "info",
+      "empty_is_safe": false,
+      "description": "Reads the vendor interface version record: the VINTF manifest target-level (the Framework Compatibility Matrix version the vendor image was built against), how many HAL entries the manifests declare, how many HAL instances are actually registered at runtime, and the VNDK and vendor API levels. This is the one place Android does version the native layer, because Treble requires it: each HAL carries an interface version the framework negotiates against, so the manifest is a genuine component-version record for the hardware abstraction layer. A target-level well below the platform API level means the vendor image is older than the system image, which is the configuration that keeps vendor-side fixes out even when the system OTA is current. manifest_hals counts hal elements across the main manifests and their fragments; runtime_hals counts distinct registered instances from lshal and legitimately differs, since AIDL HALs and lazy HALs are not both always present in each view. Recorded as inventory, not scored, because the correct target-level is set by the device's launch level and no single value is right for every device.",
+      "remediation": "Compare target_level and vendor_api against the platform API level for this build. A vendor interface several levels behind the system image indicates the vendor partition is not receiving updates on the same cadence as the framework, so raise it with the silicon vendor or the ODM. Record the HAL version set with the audit so vendor HAL advisories can be matched.",
+      "why": "HAL interface versions are the only versioned native component record Android publishes on device, and a stale vendor interface is how a patched framework still ships unpatched vendor code.",
+      "risk_if_fail": "Vendor HAL advisories cannot be matched to the device and a stale vendor image goes unnoticed behind a current system patch level."
     },
     {
       "category": "SYSTEM",

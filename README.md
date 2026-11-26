@@ -8,7 +8,7 @@
   <a href="https://pypi.org/project/hardax/">
     <img src="https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue.svg" alt="Python 3.10 | 3.11 | 3.12">
   </a>
-  <img src="https://img.shields.io/badge/checks-870-orange.svg" alt="Checks">
+  <img src="https://img.shields.io/badge/checks-873-orange.svg" alt="Checks">
   <img src="https://img.shields.io/badge/categories-29-purple.svg" alt="Categories">
   <a href="https://github.com/V33RU/hardax/blob/main/LICENSE">
     <img src="https://img.shields.io/badge/license-MIT-red.svg" alt="License">
@@ -34,7 +34,7 @@
 
 ## Overview
 
-**HARDAX** (Hardening Audit eXaminer) is a comprehensive security configuration auditor for Android-based devices. It performs **870 security checks** across **29 categories** to identify misconfigurations, vulnerabilities, and security weaknesses.
+**HARDAX** (Hardening Audit eXaminer) is a comprehensive security configuration auditor for Android-based devices. It performs **873 security checks** across **29 categories** to identify misconfigurations, vulnerabilities, and security weaknesses.
 
 HARDAX is designed for:
 - **Security Researchers** - Penetration testing and vulnerability assessment
@@ -324,6 +324,7 @@ Hidden debug flags (prefix before other args):
 - [x] Configuration levers behind seven CISA-catalogued exploited vulnerabilities, scored as configuration rather than as patch level: `CONFIG_WATCH_QUEUE`, the bridge netfilter ebtables targets, the AF_ALG crypto socket family, the in-kernel TLS record layer, the USB video and USB audio class drivers, and the cgroup v1 `release_agent` file. Each reads the kernel config, the loaded module list and the module files on disk, so a driver that autoloads on first use is still reported (v6.4.0)
 - [x] Device node modes scored against the published AOSP baseline rather than against a guess. `system/core/rootdir/ueventd.rc` states the mode, user and group for every node the platform creates, which splits them into nodes AOSP makes world-writable on purpose (`/dev/kvm`, `/dev/vhost-vsock`, `/dev/dri/*`, the binder and ashmem family) and nodes it confines to a group. Only a departure from the second set is scored: the HID nodes `/dev/uhid`, `/dev/uinput` and `/dev/hidraw*`, and the wider sweep over `/dev/input/*`, `/dev/snd/*`, `/dev/graphics/*`, `/dev/dma_heap/*`, `/dev/bus/usb/*`, `tun`, `ppp`, `rtc0`, `hw_random` and `tty0`. The hypervisor guest-node check added in v6.4.0 is demoted to an inventory for the same reason, because AOSP ships `/dev/kvm` at 0666 by design and a check that failed on it reported a finding on every device supporting the Android Virtualization Framework. The world-writable node inventory's exclusion list was corrected to match the same source, so it no longer hides a loosened `/dev/uinput`, `/dev/snd/*` or `/dev/tty0`, and no longer fills with expected GPU nodes on Imagination and Vivante parts (v6.5.0)
 - [x] IOMMU DMA translation enforcement, covering seven issues across the 2026 bulletins under the Kernel IOMMU, Iommu, pKVM SMMU and pKVM SMMUv3 subcomponents. Passthrough gives every DMA-capable peripheral and accelerator the whole of physical memory. Read from four sources, naming which answered: the kernel command line, which overrides the compiled-in default at boot; the kernel config; the bound groups under `/sys/kernel/iommu_groups`, which is the runtime proof that translation is in effect rather than merely compiled in; and the strict or lazy TLB invalidation mode, reported as detail. A kernel with no IOMMU support reads clean, because absent SMMU hardware is not a configuration decision (v6.5.0)
+- [x] Platform inventory separated from the bill-of-materials claim it could not support. `pm list packages -f | wc -l` counts installed APKs and reaches no native component, so the two checks labelled SBOM are renamed for what they actually measure (`Installed Package Count`, `Native Library File Count`) and three checks were added for the version records the device genuinely publishes: installed package versionCodes, the VINTF vendor interface (manifest target-level, declared and registered HAL counts, VNDK and vendor API levels, which is the one versioned native component record Treble requires on device), and the conscrypt APEX version. Android ships BoringSSL rather than OpenSSL and BoringSSL carries no release version, so the APEX versionCode is the version of record for the TLS stack; scraping a version string out of `libcrypto.so` was tested and rejected, since the same probe returns nothing for zlib and wrong values for libcrypto. `PART-APEXVER-001` no longer truncates the apexservice reply to twelve lines, which had dropped conscrypt from the active version list on current builds, and now reports every module updated away from the factory build (v6.5.0)
 
 ### Open
 
@@ -335,7 +336,7 @@ Grouped by theme. Order within a group is rough priority.
 
 #### Check metadata completeness
 - [ ] Stable `id` on every check. Only 38% carry one, so reports are keyed on labels and a rename breaks downstream consumers
-- [ ] `baseline_key` on the boot and identity checks. Only 7 of 870 carry one, so `--save-baseline` watches almost nothing
+- [ ] `baseline_key` on the boot and identity checks. Only 7 of 873 carry one, so `--save-baseline` watches almost nothing
 - [ ] `why` and `risk_if_fail` beyond the current 8%. The XLSX and HTML reports fall back to `description` for the rest
 - [ ] `expected_secure_state` beyond the current 2%, which is the field a Test ID / Component / Expected State methodology format needs
 - [ ] Collapse the seven severity levels. `low`, `medium` and `high` are historical and map onto the same three buckets as `info`, `warning` and `critical`
@@ -356,7 +357,7 @@ Grouped by theme. Order within a group is rough priority.
 #### Compliance mappings
 - [ ] CIS Android Benchmark v1.6.0: fill the remaining 11% to 100% coverage. The current claim is not independently verified
 - [ ] OWASP MASVS / MSTG mapping per check
-- [ ] NIST 800-53 / 800-171 mapping per check (31 of 870 checks carry one today)
+- [ ] NIST 800-53 / 800-171 mapping per check (31 of 873 checks carry one today)
 - [ ] PCI-DSS 4.0 detailed mapping (POS terminals)
 
 #### Tooling and ergonomics
