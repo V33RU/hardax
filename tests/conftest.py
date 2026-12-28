@@ -3,6 +3,7 @@ import os
 import sys
 import glob
 import json
+import tomllib
 
 import pytest
 
@@ -64,11 +65,29 @@ def make_check(**over):
     return base
 
 
+def command_files():
+    """Every bundled check file, sorted by name."""
+    out = []
+    for ext in ("*.toml", "*.json"):
+        out.extend(glob.glob(os.path.join(COMMANDS_DIR, ext)))
+    return sorted(out)
+
+
+def load_command_file(path):
+    """Parse one bundle. TOML is the shipped format; JSON is still read so an
+    external --json-dir written for an older release keeps working."""
+    if path.lower().endswith(".toml"):
+        with open(path, "rb") as f:
+            return tomllib.load(f)
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
 def load_all_checks():
     """Every check across all bundled command files, each tagged with _file."""
     out = []
-    for fp in sorted(glob.glob(os.path.join(COMMANDS_DIR, "*.json"))):
-        data = json.load(open(fp, encoding="utf-8"))
+    for fp in command_files():
+        data = load_command_file(fp)
         checks = data["checks"] if isinstance(data, dict) else data
         for c in checks:
             c = dict(c)

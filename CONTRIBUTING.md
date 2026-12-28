@@ -14,21 +14,26 @@ Thanks for your interest in improving HARDAX.
 
 ## Adding a Security Check
 
-HARDAX checks live in `commands/*.json`. To add one:
+HARDAX checks live in `commands/*.toml`. To add one, append a `[[checks]]`
+table to the bundle for its category:
 
-```json
-{
-  "category": "SYSTEM",
-  "label": "Short human-readable name",
-  "command": "shell command to run on the device",
-  "safe_pattern": "regex that indicates a SAFE result",
-  "level": "info | warning | critical",
-  "description": "What this check detects and why it matters"
-}
+```toml
+[[checks]]
+category = "SYSTEM"
+label = "Short human-readable name"
+command = '''shell command to run on the device'''
+safe_pattern = '''regex that indicates a SAFE result'''
+level = "info"
+description = "What this check detects and why it matters"
 ```
 
 Optional fields: `empty_is_safe`, `null_is_safe`, `requires_output`,
 `why`, `risk_if_fail`, `nist_800_53`, `id`.
+
+**Use literal strings for `command` and `safe_pattern`.** The triple
+single-quote form takes shell and regex verbatim: no escaped quotes, no
+doubled backslashes, and `\n` stays a newline for the device rather than
+one for the parser. Reserve basic `"..."` strings for prose fields.
 
 **Regex validity matters.** Invalid `safe_pattern` regexes will emit a
 warning at startup and silently degrade to substring matching, which can
@@ -46,7 +51,7 @@ python3 -m hardax --version
 python3 -m hardax --category SYSTEM --severity critical
 ```
 
-Python 3.10+ required.
+Python 3.11+ required (`tomllib` is used to read the check bundles).
 
 ## Commit Style
 

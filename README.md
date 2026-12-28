@@ -6,7 +6,7 @@
     <img src="https://img.shields.io/pypi/v/hardax.svg?label=pypi&color=blue" alt="PyPI">
   </a>
   <a href="https://pypi.org/project/hardax/">
-    <img src="https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue.svg" alt="Python 3.10 | 3.11 | 3.12">
+    <img src="https://img.shields.io/badge/python-3.11%20%7C%203.12-blue.svg" alt="Python 3.11 | 3.12">
   </a>
   <img src="https://img.shields.io/badge/checks-873-orange.svg" alt="Checks">
   <img src="https://img.shields.io/badge/categories-29-purple.svg" alt="Categories">
@@ -53,7 +53,7 @@ and the known gaps.
 
 ### Prerequisites
 
-- Python 3.10 or higher
+- Python 3.11 or higher
 - ADB (Android Debug Bridge) installed and in PATH
 - USB Debugging enabled on target device
 
@@ -257,8 +257,8 @@ Options:
                         protection on first connection). Default off.
   --uart-port PORT      UART serial port (e.g. /dev/ttyUSB0, COM3)
   --baud RATE           UART baud rate (0 = auto-detect, default: 0)
-  --json FILE           Path to single JSON checks file
-  --json-dir DIR        Directory with JSON check files
+  --json FILE           Path to a single check bundle (.toml or .json)
+  --json-dir DIR        Directory with check bundles (*.toml, *.json)
   --out DIR             Output directory (default: hardax_output)
   --progress-numbers    Show numeric progress counter
   --show-commands       Display each command being executed
@@ -326,6 +326,7 @@ Hidden debug flags (prefix before other args):
 - [x] IOMMU DMA translation enforcement, covering seven issues across the 2026 bulletins under the Kernel IOMMU, Iommu, pKVM SMMU and pKVM SMMUv3 subcomponents. Passthrough gives every DMA-capable peripheral and accelerator the whole of physical memory. Read from four sources, naming which answered: the kernel command line, which overrides the compiled-in default at boot; the kernel config; the bound groups under `/sys/kernel/iommu_groups`, which is the runtime proof that translation is in effect rather than merely compiled in; and the strict or lazy TLB invalidation mode, reported as detail. A kernel with no IOMMU support reads clean, because absent SMMU hardware is not a configuration decision (v6.5.0)
 - [x] Platform inventory separated from the bill-of-materials claim it could not support. `pm list packages -f | wc -l` counts installed APKs and reaches no native component, so the two checks labelled SBOM are renamed for what they actually measure (`Installed Package Count`, `Native Library File Count`) and three checks were added for the version records the device genuinely publishes: installed package versionCodes, the VINTF vendor interface (manifest target-level, declared and registered HAL counts, VNDK and vendor API levels, which is the one versioned native component record Treble requires on device), and the conscrypt APEX version. Android ships BoringSSL rather than OpenSSL and BoringSSL carries no release version, so the APEX versionCode is the version of record for the TLS stack; scraping a version string out of `libcrypto.so` was tested and rejected, since the same probe returns nothing for zlib and wrong values for libcrypto. `PART-APEXVER-001` no longer truncates the apexservice reply to twelve lines, which had dropped conscrypt from the active version list on current builds, and now reports every module updated away from the factory build (v6.5.0)
 - [x] Verdicts that pass on no evidence, found by running every check twice: once against a tree it could read and once with the same paths at mode 000. Eleven reported a finding in the first case and SAFE in the second, on identical device state, purely because the read was refused. The mechanism is `safe_pattern: "^$"` plus `2>/dev/null`: the pattern is an undeclared equivalent of `empty_is_safe`, so every policy keyed on that flag exempted it, and the redirect had already discarded the stderr the engine needed to route the probe to VERIFY. 46 checks converted across seven probe shapes, each given the discriminator its own enumeration allows: a captured `ps` listing, a netstat or ss header, `Permission denied` separated from `No such file`, counted refusals during a tree walk, `mount` with `/proc/mounts` as a second source, a getprop liveness probe, and the existing binder-reply idiom. No verdict changes on a device that answers. Five dead checks were found in the process: `grep ':5555([^0-9]|$)'` is ERE syntax handed to a BRE grep, where `(` and `|` are literals, so Network ADB, Telnet, FTP, SSH and UPnP could not match an open port at all. The `netstat ... || ss ...` fallback also ran `ss` whenever `grep` found nothing, since grep exits 1 on no match, so it fired on the clean case rather than on a missing tool (v6.5.0)
+- [x] Check bundles moved from JSON to TOML. The 873 checks were unchanged: every value round-trips byte-identical, and the loader produces the same check list from either format, verified by comparing the SHA256 of the loaded objects. The reason is that shell and regex do not survive a JSON string intact: the bundles carried 5,494 escaped quotes and 360 commands over 200 characters on a single unbreakable line, so what a reviewer read was not what the device ran. TOML multi-line literal strings take both verbatim. `tomllib` is in the standard library, so this adds no dependency, but it raises the floor to Python 3.11; 3.10 reached end of life on 2026-10-01. YAML was rejected for this corpus because `safe_load` coerces values the checks depend on: a node mode of `0771` becomes the integer 505, and `no` and `off` become booleans. The loader still reads `*.json`, so an external `--json-dir` written for an earlier release keeps working (v6.5.0)
 
 ### Open
 

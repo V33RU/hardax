@@ -6,7 +6,7 @@
 
 - [ ] Bug fix
 - [ ] New feature / flag
-- [ ] New security check (added to `commands/*.json`)
+- [ ] New security check (added to `commands/*.toml`)
 - [ ] Documentation
 - [ ] Refactor / cleanup
 

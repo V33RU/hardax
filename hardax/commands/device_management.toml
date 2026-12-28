@@ -1,0 +1,87 @@
+# device_management - 9 checks
+# Values are byte-identical to the JSON bundle this replaced.
+# Multi-line literal strings ('''...''') hold shell and regex verbatim:
+# no escaping, and what you read is what runs on the device.
+
+[[checks]]
+category = "DEVICE_MANAGEMENT"
+label = "Guest Account Exists"
+command = "pm list users 2>/dev/null | grep -i guest"
+safe_pattern = "^$"
+level = "warning"
+description = "Guest account may bypass security"
+remediation = "Remove the guest account via Settings - System - Multiple Users or run 'pm remove-user <guest-id>'."
+empty_is_safe = true
+
+[[checks]]
+category = "DEVICE_MANAGEMENT"
+label = "Work Profile"
+command = "pm list users 2>/dev/null | grep -i work"
+safe_pattern = "."
+level = "info"
+description = "Work profile status"
+remediation = "Set up a work profile via your EMM/MDM console to isolate corporate data from personal apps."
+
+[[checks]]
+category = "DEVICE_MANAGEMENT"
+label = "Sync Accounts"
+command = '''D=$(dumpsys account 2>/dev/null); case "$D" in ""|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*|*"does not exist"*|*"Found 0 services"*) echo "UNMEASURED dumpsys account did not answer";; *) printf '%s\n' "$D" | grep -i 'Account {' | wc -l;; esac'''
+safe_pattern = "."
+level = "info"
+description = "Number of synced accounts"
+remediation = "Review synced accounts in Settings - Accounts and remove any that are unauthorized or unnecessary."
+
+[[checks]]
+category = "DEVICE_MANAGEMENT"
+label = "Developer Options Disabled"
+command = "settings get global development_settings_enabled"
+safe_pattern = "^(0|null)$"
+level = "warning"
+description = "Developer options should be disabled in production"
+remediation = "Disable developer options via Settings - Developer Options toggle or run 'settings put global development_settings_enabled 0'."
+
+[[checks]]
+category = "DEVICE_MANAGEMENT"
+label = "Stay Awake Disabled"
+command = "settings get global stay_on_while_plugged_in"
+safe_pattern = "^(0|null)$"
+level = "info"
+description = "Stay awake while charging can be a security risk"
+remediation = "Disable stay awake via Settings - Developer Options or run 'settings put global stay_on_while_plugged_in 0'."
+
+[[checks]]
+category = "DEVICE_MANAGEMENT"
+label = "Mock Location Disabled"
+command = "settings get secure mock_location"
+safe_pattern = "^(0|null)$"
+level = "warning"
+description = "Mock locations should be disabled"
+remediation = "Disable mock locations in Settings - Developer Options or run 'settings put secure mock_location 0'."
+
+[[checks]]
+category = "DEVICE_MANAGEMENT"
+label = "Device Admin Apps"
+command = '''D=$(dumpsys device_policy 2>/dev/null | grep -i 'admin=' | head -10); if [ -n "$D" ]; then printf '%s\n' "$D"; elif [ -r /data/system/device_policies.xml ]; then A=$(strings -a /data/system/device_policies.xml 2>/dev/null | grep -oE '[a-z][a-z0-9_]*(\.[a-z0-9_]+){2,}/[A-Za-z0-9_.]+' | sort -u); [ -n "$A" ] && { echo 'ADMIN_CONFIGURED (from device_policies.xml)'; printf '%s\n' "$A"; } || echo 'NO_ADMIN (device_policies.xml present, no admin component)'; else echo 'UNMEASURED device_policy service and device_policies.xml both unavailable'; fi'''
+safe_pattern = "."
+level = "info"
+description = "Device administrator components registered on the device. Asks the device_policy service first and falls back to /data/system/device_policies.xml, which records the same admin registration and is readable without framework access. An unexpected admin component is a management-takeover indicator."
+remediation = "Review admin apps in Settings - Security - Device Admin Apps and revoke any unrecognized administrators."
+binder_optional = true
+
+[[checks]]
+category = "DEVICE_MANAGEMENT"
+label = "Enterprise Encryption"
+command = "dumpsys device_policy 2>/dev/null | grep -i 'encryption'"
+safe_pattern = "."
+level = "info"
+description = "Enterprise encryption policy"
+remediation = "Enforce full-disk or file-based encryption via your MDM policy or Settings - Security - Encryption."
+
+[[checks]]
+category = "DEVICE_MANAGEMENT"
+label = "Accessibility Master Flag Enabled"
+command = "settings get secure accessibility_enabled 2>/dev/null"
+safe_pattern = "^0$"
+level = "warning"
+description = "The global accessibility_enabled master flag (distinct from the INPUT category 'Accessibility Services Enabled' check, which lists the specific enabled services). Accessibility on kiosk or POS devices can be abused to bypass lock task mode, simulate user input, or exfiltrate screen content."
+remediation = "Disable accessibility services via 'settings put secure accessibility_enabled 0' or block them via MDM policy."

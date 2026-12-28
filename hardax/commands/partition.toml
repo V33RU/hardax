@@ -1,0 +1,376 @@
+# partition - 39 checks
+# Values are byte-identical to the JSON bundle this replaced.
+# Multi-line literal strings ('''...''') hold shell and regex verbatim:
+# no escaping, and what you read is what runs on the device.
+
+[[checks]]
+category = "PARTITION"
+label = "OverlayFS Active (adb remount)"
+command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED no_mount_table"; else O=$(printf '%s\n' "$M" | awk '$1=="overlay"{print ($2=="on")?$3:$2}' ); F=$(printf '%s\n' "$O" | grep -xE '/|/system|/system_ext|/vendor|/product|/odm|/oem|/vendor_dlkm|/system_dlkm|/odm_dlkm' | tr '\n' ' '); S=$(printf '%s\n' "$M" | awk '{mp=($2=="on")?$3:$2; if(mp=="/mnt/scratch"||mp=="/cache/overlay") print mp}' | tr '\n' ' '); N=$(printf '%s' "$F" | wc -w); T=$(printf '%s\n' "$O" | grep -c .); echo "firmware_overlays=$N other_overlays=$((T-N)) firmware_paths=[$F] remount_scratch=[$S]"; fi'''
+safe_pattern = '''^firmware_overlays=0\b.*remount_scratch=\[\]'''
+level = "critical"
+description = "OverlayFS mounted ON a firmware partition (/, /system, /system_ext, /vendor, /product, /odm, /oem, or a *_dlkm) means 'adb remount' or an equivalent overlay is active: read-only firmware becomes writable and dm-verity no longer covers what the running system reads. A /mnt/scratch or /cache/overlay mount is the persistent backing store adb remount creates and is reported alongside. Overlay mounts on any other path, notably container runtimes rooted under /data, are counted as other_overlays and do not affect firmware integrity."
+remediation = "Only act when firmware_overlays is non-zero or remount_scratch is non-empty. Reboot to drop the overlay, then confirm every firmware partition mounts 'ro' again. If a scratch mount persists across reboot, run 'adb enable-verity' and reflash the affected partitions. A non-zero other_overlays with firmware_overlays=0 is normal on devices that run containers and needs no action."
+empty_is_safe = false
+
+[[checks]]
+category = "PARTITION"
+label = "OverlayFS Mount Inventory"
+command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED no_mount_table"; else printf '%s\n' "$M" | awk '$1=="overlay"{print ($2=="on")?$3:$2}'  | head -20 | sed 's|^|overlay_at |'; echo "count=$(printf '%s\n' "$M" | awk '$1=="overlay"{c++}END{print c+0}')"; fi'''
+safe_pattern = '''^count=\d+$'''
+level = "info"
+description = "Every OverlayFS mount point on the device, so an analyst can see where each overlay actually sits instead of inferring intent from a bare count. Read this together with 'OverlayFS Active (adb remount)': that check decides severity, this one records the evidence behind it."
+remediation = "Informational. Confirm each listed path is an expected container or runtime overlay. Any entry that is a firmware mount point is handled by the 'OverlayFS Active (adb remount)' check."
+empty_is_safe = false
+
+[[checks]]
+category = "PARTITION"
+label = "Product Partition Writable"
+command = '''M=$(mount 2>/dev/null); [ -z "$M" ] && M=$(cat /proc/mounts 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED neither mount nor /proc/mounts returned a mount table"; exit 0; fi; printf '%s\n' "$M" | grep ' /product ' | grep -v 'ro,''''
+safe_pattern = "^$"
+level = "critical"
+description = "/product partition is mounted read-write. Pre-installed product apps can be modified."
+remediation = "Remount /product as read-only: 'mount -o remount,ro /product'. Reflash stock firmware to restore verity."
+empty_is_safe = true
+
+[[checks]]
+category = "PARTITION"
+label = "ODM Partition Writable"
+command = '''M=$(mount 2>/dev/null); [ -z "$M" ] && M=$(cat /proc/mounts 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED neither mount nor /proc/mounts returned a mount table"; exit 0; fi; printf '%s\n' "$M" | grep ' /odm ' | grep -v 'ro,''''
+safe_pattern = "^$"
+level = "critical"
+description = "/odm partition is mounted read-write. Device-manufacturer overlays can be tampered with."
+remediation = "Remount /odm as read-only: 'mount -o remount,ro /odm'. Verify the build has dm-verity enabled for /odm."
+empty_is_safe = true
+
+[[checks]]
+category = "PARTITION"
+label = "System_ext Partition Writable"
+command = '''M=$(mount 2>/dev/null); [ -z "$M" ] && M=$(cat /proc/mounts 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED neither mount nor /proc/mounts returned a mount table"; exit 0; fi; printf '%s\n' "$M" | grep ' /system_ext ' | grep -v 'ro,''''
+safe_pattern = "^$"
+level = "critical"
+description = "/system_ext partition is mounted read-write. System extensions (carrier, OEM) can be modified."
+remediation = "Remount /system_ext as read-only: 'mount -o remount,ro /system_ext'. Re-enable dm-verity."
+empty_is_safe = true
+
+[[checks]]
+category = "PARTITION"
+label = "Persist Partition Writable"
+command = "mount 2>/dev/null | grep -E ' /persist | /mnt/vendor/persist ' | grep -v 'ro,'"
+safe_pattern = "^$"
+level = "warning"
+description = "/persist holds calibration data, device IDs, and security tokens. Writable access allows tampering with hardware-bound credentials."
+remediation = "Restrict write access to /persist to privileged system processes only. Remount read-only if not needed."
+empty_is_safe = true
+
+[[checks]]
+category = "PARTITION"
+label = "Boot Partition Block Device"
+command = '''P=$(ls -la /dev/block/by-name/boot /dev/block/bootdevice/by-name/boot 2>/dev/null | head -3); if [ -n "$P" ]; then printf '%s\n' "$P"; elif ls -d /dev/block/by-name/boot /dev/block/bootdevice/by-name/boot 2>&1 | grep -qi 'permission denied'; then echo UNMEASURED; else echo "ABSENT no boot by-name node"; fi'''
+safe_pattern = "."
+level = "info"
+description = "Boot partition block device location and permissions"
+remediation = "Ensure boot partition block device is only accessible to root. Set permissions to 0600 or restrict via SELinux."
+
+[[checks]]
+category = "PARTITION"
+label = "Recovery Partition Block Permissions"
+command = '''P=$(ls -la /dev/block/by-name/recovery /dev/block/bootdevice/by-name/recovery 2>/dev/null | head -3); if [ -n "$P" ]; then printf '%s\n' "$P"; elif ls -d /dev/block/by-name/recovery /dev/block/bootdevice/by-name/recovery 2>&1 | grep -qi 'permission denied'; then echo UNMEASURED; else echo "ABSENT no recovery partition (A/B device)"; fi'''
+safe_pattern = "."
+level = "info"
+description = "Recovery partition should only be accessible to root (brw------- or 660 at most)"
+remediation = "Set block device permissions: 'chmod 600 /dev/block/by-name/recovery'. Enforce via udev/ueventd rules."
+
+[[checks]]
+category = "PARTITION"
+label = "Userdata Encryption Type"
+command = "getprop ro.crypto.type 2>/dev/null"
+safe_pattern = "^file$"
+level = "critical"
+description = "ro.crypto.type=file means File-Based Encryption (FBE) is active. 'block' means full-disk encryption (FDE, legacy). Missing means no encryption."
+remediation = "Ensure the device uses FBE (ro.crypto.type=file). FDE is deprecated. Devices without encryption expose all user data."
+
+[[checks]]
+category = "PARTITION"
+label = "Userdata Encryption State"
+command = "getprop ro.crypto.state 2>/dev/null"
+safe_pattern = "^encrypted$"
+level = "critical"
+description = "Userdata partition must be encrypted. 'unencrypted' means all app data is readable without authentication."
+remediation = "Enable encryption via device policy (MDM) or reflash a firmware build with encryption enforced in fstab."
+
+[[checks]]
+category = "PARTITION"
+label = "dm-verity Devices Active"
+command = '''V=$(ls /dev/block/mapper/ 2>/dev/null | grep -c -- '-verity'); if [ "$V" -gt 0 ]; then echo "count=$V"; ls /dev/block/mapper/ 2>/dev/null | grep -- '-verity' | sed 's/-verity$//' | sort; elif [ -d /dev/block/mapper ]; then echo 'count=0'; else echo 'UNMEASURED /dev/block/mapper not present'; fi'''
+safe_pattern = "^count=[1-9]"
+level = "warning"
+description = "Partitions actually protected by dm-verity, identified by their '<name>-verity' device-mapper node and listed by name. Counting /dev/block/dm-* instead is misleading: that includes APEX loop mappings and every dynamic partition, so it reports a large number on a device with no verity at all."
+remediation = "Reflash stock vbmeta without --disable-verity to restore dm-verity device-mapper targets."
+
+[[checks]]
+category = "PARTITION"
+label = "dm-verity Disabled Flag in cmdline"
+command = "grep -c -E 'androidboot.veritymode=disabled|skip_initramfs|verity=0' /proc/cmdline"
+safe_pattern = "^0$"
+level = "critical"
+description = "Kernel cmdline disabling dm-verity allows unsigned modifications to system/vendor partitions."
+remediation = "Remove disable-verity flags from BOARD_KERNEL_CMDLINE. Flash a signed vbmeta: 'fastboot flash vbmeta vbmeta.img'."
+empty_is_safe = false
+
+[[checks]]
+category = "PARTITION"
+label = "noexec on /data Partition"
+command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); D=$(printf '%s\n' "$M" | grep ' /data '); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; elif [ -z "$D" ]; then echo "UNMEASURED no /data entry in mount table"; else printf '%s\n' "$D" | grep -c 'noexec'; fi'''
+safe_pattern = "^[1-9]"
+level = "info"
+description = "Android executes app code from /data (dalvik-cache, app native libraries), so /data cannot carry noexec on a stock build. Recorded for inventory only. The achievable /data mount controls are nosuid and nodev, checked separately."
+remediation = "No action on stock Android: /data must permit execution. Confirm the nosuid and nodev checks for /data pass instead."
+
+[[checks]]
+category = "PARTITION"
+label = "nosuid on /data Partition"
+command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); D=$(printf '%s\n' "$M" | grep ' /data '); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; elif [ -z "$D" ]; then echo "UNMEASURED no /data entry in mount table"; else printf '%s\n' "$D" | grep -c 'nosuid'; fi'''
+safe_pattern = "^[1-9]"
+level = "warning"
+description = "/data should be mounted nosuid to prevent setuid binaries placed by apps from gaining root. Missing nosuid is a privilege escalation vector."
+remediation = "Add 'nosuid' to the fstab entry for /data and remount: 'mount -o remount,nosuid /data'."
+
+[[checks]]
+category = "PARTITION"
+label = "nodev on /data Partition"
+command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); D=$(printf '%s\n' "$M" | grep ' /data '); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; elif [ -z "$D" ]; then echo "UNMEASURED no /data entry in mount table"; else printf '%s\n' "$D" | grep -c 'nodev'; fi'''
+safe_pattern = "^[1-9]"
+level = "warning"
+description = "/data should be mounted nodev to block device file creation (character/block devices) by unprivileged apps."
+remediation = "Add 'nodev' to the fstab entry for /data and remount: 'mount -o remount,nodev /data'."
+
+[[checks]]
+category = "PARTITION"
+label = "A/B Active Slot"
+command = "getprop ro.boot.slot_suffix 2>/dev/null"
+safe_pattern = "^_[ab]$"
+level = "info"
+description = "Active A/B slot suffix. A/B partitioning supports safe OTA rollback. Missing indicates non-A/B or single-slot device."
+remediation = "Ensure the device is on the expected boot slot. If the wrong slot is active after an OTA, investigate for update failure."
+
+[[checks]]
+category = "PARTITION"
+label = "Inactive Slot Integrity"
+command = "getprop ro.boot.slot_suffix 2>/dev/null | grep -qE '^_[ab]$' && avbctl verify-partition --partition system 2>/dev/null || echo N/A"
+safe_pattern = "^(verified|N/A)$"
+level = "info"
+description = "Verify inactive slot partition integrity via avbctl (if available)"
+remediation = "If slot verification fails, re-flash the inactive slot from a known-good OTA package."
+empty_is_safe = true
+
+[[checks]]
+category = "PARTITION"
+label = "Partition Table Type (GPT/MBR)"
+command = "cat /proc/partitions 2>/dev/null | head -20"
+safe_pattern = "."
+level = "info"
+description = "Partition table listing from kernel - review for unexpected entries"
+remediation = "Verify all listed partitions match the device's expected partition layout from the OEM."
+
+[[checks]]
+category = "PARTITION"
+label = "Userdata Filesystem Type"
+command = "mount 2>/dev/null | grep ' /data ' | awk '{print $5}' | head -1"
+safe_pattern = "^(f2fs|ext4)$"
+level = "info"
+description = "Userdata filesystem type (f2fs or ext4 expected). Other types may indicate tampering or unusual configurations."
+remediation = "Reflash the userdata partition with the OEM-supplied format if the filesystem type is unexpected."
+
+[[checks]]
+category = "PARTITION"
+label = "Unexpected Loop Device Mounts"
+command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED no_mount_table"; else L=$(printf '%s\n' "$M" | awk '$1 ~ /^\/dev\/(block\/)?loop/ {mp=($2=="on")?$3:$2; if (mp !~ /^\/apex\//) print mp}'); A=$(printf '%s\n' "$M" | awk '$1 ~ /^\/dev\/(block\/)?loop/ {mp=($2=="on")?$3:$2; if (mp ~ /^\/apex\//) c++} END{print c+0}'); N=$(printf '%s\n' "$L" | grep -c .); echo "non_apex_loop=$N apex_loop=$A paths=[$(printf '%s' "$L" | tr '\n' ' ')]"; fi'''
+safe_pattern = '''^non_apex_loop=0\b'''
+level = "warning"
+description = "A loop-mounted filesystem outside /apex/ can be a side-loaded image or a hidden filesystem. APEX Mainline modules are themselves loop mounts on Android 10+ and are excluded by mount point, not by count, so a normal device reports non_apex_loop=0 with a non-zero apex_loop."
+remediation = "Identify each path in paths=[] and the image behind it (losetup -a, or readlink the backing file). Unmount and remove any image that is not part of the shipping build. A non-zero apex_loop on its own is normal."
+empty_is_safe = false
+
+[[checks]]
+category = "PARTITION"
+label = "APEX Partitions Mounted"
+command = "mount 2>/dev/null | grep -c '/apex/'"
+safe_pattern = "^[1-9][0-9]*$"
+level = "info"
+description = "APEX partitions should be present on Android 10+ for Mainline modules"
+remediation = "If APEX partitions are missing on Android 10+, verify the APEX service is running and the build supports Mainline."
+
+[[checks]]
+category = "PARTITION"
+label = "Block Devices World-Readable"
+command = "find /dev/block -maxdepth 3 -type b -perm -o+r | wc -l"
+safe_pattern = "^0$"
+level = "critical"
+description = "Block-device NODES readable by all users allow unprivileged processes to read raw partition data including encryption keys and user data. Restricted with -type b so it counts actual block special files only - the previous command counted the o+r symlinks and directories under /dev/block (by-name, mapper, param, persistent ...), which are harmless and produced a large false count."
+remediation = "Remove world-read from block devices: 'chmod o-r /dev/block/<device>'. Enforce via ueventd.rc rules."
+empty_is_safe = false
+
+[[checks]]
+category = "PARTITION"
+label = "Userdata Partition Used Space"
+command = "df /data 2>/dev/null | awk 'NR==2{print $5}'"
+safe_pattern = "."
+level = "info"
+description = "Userdata partition usage - extremely high usage (>95%) can cause system instability and logging failures"
+remediation = "Free space on /data by clearing app caches, removing unused apps, or factory resetting as last resort."
+
+[[checks]]
+category = "PARTITION"
+label = "fstab Encryption Required"
+command = '''P="/vendor/etc/fstab.* /odm/etc/fstab.* /system/etc/fstab.* /etc/fstab* /first_stage_ramdisk/fstab.*"; D=$(cat $P 2>/dev/null | grep -vE '^[[:space:]]*#' | grep -E '[[:space:]]/data[[:space:]]'); G=$(cat /proc/device-tree/firmware/android/fstab/userdata/fsmgr_flags 2>/dev/null | tr -d '\000'); S=$(grep -lE '[[:space:]]/data[[:space:]]' $P 2>/dev/null | tr '\n' ' '); [ -n "$G" ] && S="$S device-tree"; A="$D $G"; if [ -z "$D$G" ]; then echo "UNMEASURED no_readable_data_fstab_entry"; else case "$A" in *fileencryption=*) E=fbe ;; *forceencrypt*|*forcefdeorfbe*) E=fde ;; *encryptable=*) E=encryptable_only ;; *) E=none ;; esac; case "$A" in *metadata_encryption=*) M=yes ;; *) M=no ;; esac; echo "data_encryption=$E metadata=$M src=[$S]"; fi'''
+safe_pattern = '''^data_encryption=(fbe|fde)\b'''
+level = "critical"
+description = "The /data entry in the fstab must request encryption. fileencryption= is FBE (Android 10+), forceencrypt/forcefdeorfbe is legacy FDE, and encryptable= alone only permits encryption without requiring it. Searched in /vendor/etc, /odm/etc, /system/etc, /etc and the first-stage ramdisk, plus the device-tree fstab node that many SoCs use instead of a file. When no /data entry is readable the check reports UNMEASURED rather than asserting encryption is missing: on that device the runtime answer comes from 'Userdata Encryption State' (ro.crypto.state) and 'Userdata Encryption Type' (ro.crypto.type), which measure effect rather than policy."
+remediation = "On data_encryption=none or encryptable_only, add 'fileencryption=aes-256-xts:aes-256-cts' (and 'metadata_encryption=aes-256-xts' for metadata encryption) to the /data entry and rebuild the vendor image. On UNMEASURED, read the fstab from the boot or vendor_boot ramdisk offline, and confirm ro.crypto.state is 'encrypted' on the running device."
+empty_is_safe = false
+
+[[checks]]
+category = "PARTITION"
+label = "Cache Partition Present"
+command = "mount 2>/dev/null | grep ' /cache ' | head -1"
+safe_pattern = "."
+level = "info"
+description = "Cache partition used for OTA staging. Present on legacy A-only devices; absent on A/B devices is normal."
+remediation = "On A-only devices, ensure /cache is mounted and accessible for OTA updates. On A/B devices, absence is expected."
+
+[[checks]]
+category = "PARTITION"
+label = "Unlocked Critical Partitions"
+command = '''V=$(grep -hoE 'androidboot\.verifiedbootstate=[a-z]+|androidboot\.verifiedbootstate = "[a-z]+' /proc/cmdline /proc/bootconfig 2>/dev/null | grep -oE '[a-z]+$' | head -1); [ -z "$V" ] && V=$(getprop ro.boot.verifiedbootstate 2>/dev/null); if [ -n "$V" ]; then echo "androidboot.verifiedbootstate=$V"; fi'''
+safe_pattern = "androidboot.verifiedbootstate=green"
+level = "critical"
+description = "verifiedbootstate: green=fully verified, yellow=self-signed (custom root of trust), orange=unlocked, red=failed. Non-green allows partition tampering. Reads /proc/cmdline, /proc/bootconfig (Android 12+ may export androidboot.* via bootconfig) and falls back to getprop ro.boot.verifiedbootstate."
+remediation = "Lock the bootloader and flash OEM-signed partitions to achieve verifiedbootstate=green."
+
+[[checks]]
+category = "PARTITION"
+label = "Metadata Partition Accessible"
+command = '''if ls /dev/block/by-name/metadata >/dev/null 2>&1; then echo present; elif ! ls /dev/block/by-name >/dev/null 2>&1; then echo "UNMEASURED /dev/block/by-name not listable"; else echo absent; fi'''
+safe_pattern = "^present$"
+level = "info"
+description = "Metadata partition stores FBE/FDE keys and state. Required for encrypted userdata on Android 9+."
+remediation = "Ensure the metadata partition exists in the partition table. Absence on Android 9+ means encryption keys may not persist."
+
+[[checks]]
+category = "PARTITION"
+label = "Sideloading Partition (ota_package)"
+command = "find /data/ota_package -type f | head -5; ls /cache/*.zip /tmp/*.zip 2>/dev/null | head -5"
+safe_pattern = "^$"
+level = "warning"
+description = "Staged OTA or sideload packages left on disk. The /data/ota_package directory itself is standard on Android and is not reported; only files staged inside it or .zip packages in /cache or /tmp are."
+remediation = "Remove unknown update packages: 'rm /data/ota_package/*'. Only stage OTA packages from trusted update servers."
+empty_is_safe = true
+
+[[checks]]
+category = "PARTITION"
+label = "noexec on /storage/emulated User Storage"
+command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; else out=$(printf '%s\n' "$M" | grep ' /storage/emulated '); if [ -n "$out" ]; then printf '%s\n' "$out" | grep -q 'noexec' && echo OK || echo MISSING; else echo NA; fi; fi'''
+safe_pattern = "^(OK|NA)$"
+level = "warning"
+description = "User-facing storage (the modern /sdcard at /storage/emulated) should be mounted noexec. Apps and attackers commonly drop binaries here; without noexec they can be executed directly. NA means the path is not mounted on this device."
+remediation = "Add 'noexec' to the fstab entry for /storage/emulated and remount: 'mount -o remount,noexec /storage/emulated'."
+
+[[checks]]
+category = "PARTITION"
+label = "nosuid on /storage/emulated User Storage"
+command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; else out=$(printf '%s\n' "$M" | grep ' /storage/emulated '); if [ -n "$out" ]; then printf '%s\n' "$out" | grep -q 'nosuid' && echo OK || echo MISSING; else echo NA; fi; fi'''
+safe_pattern = "^(OK|NA)$"
+level = "critical"
+description = "User storage must be nosuid. A missing nosuid flag lets a planted setuid root binary keep its privileges when executed from user storage, a direct privilege-escalation path. NA means the path is not mounted on this device."
+remediation = "Add 'nosuid' to the fstab entry for /storage/emulated and remount: 'mount -o remount,nosuid /storage/emulated'."
+
+[[checks]]
+category = "PARTITION"
+label = "noexec on /mnt/media_rw (USB OTG)"
+command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; else out=$(printf '%s\n' "$M" | grep ' /mnt/media_rw '); if [ -n "$out" ]; then printf '%s\n' "$out" | grep -q 'noexec' && echo OK || echo MISSING; else echo NA; fi; fi'''
+safe_pattern = "^(OK|NA)$"
+level = "warning"
+description = "USB OTG storage mounted under /mnt/media_rw must be noexec to stop malware on inserted drives from executing. NA means no USB storage is currently attached."
+remediation = "Add 'noexec' to the fstab entry for /mnt/media_rw and remount: 'mount -o remount,noexec /mnt/media_rw'."
+
+[[checks]]
+category = "PARTITION"
+label = "nosuid on /mnt/media_rw (USB OTG)"
+command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; else out=$(printf '%s\n' "$M" | grep ' /mnt/media_rw '); if [ -n "$out" ]; then printf '%s\n' "$out" | grep -q 'nosuid' && echo OK || echo MISSING; else echo NA; fi; fi'''
+safe_pattern = "^(OK|NA)$"
+level = "critical"
+description = "USB storage must be nosuid; a setuid binary on a USB drive must not retain root when executed. NA means no USB storage is currently attached."
+remediation = "Add 'nosuid' to the fstab entry for /mnt/media_rw and remount: 'mount -o remount,nosuid /mnt/media_rw'."
+
+[[checks]]
+category = "PARTITION"
+label = "noexec on /cache"
+command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; else out=$(printf '%s\n' "$M" | grep ' /cache '); if [ -n "$out" ]; then printf '%s\n' "$out" | grep -q 'noexec' && echo OK || echo MISSING; else echo NA; fi; fi'''
+safe_pattern = "^(OK|NA)$"
+level = "warning"
+description = "/cache is writable scratch space. Without noexec, dropped binaries can be executed. NA means /cache is not a separate partition on this device (common on A/B devices that have removed /cache)."
+remediation = "Add 'noexec' to the fstab entry for /cache and remount: 'mount -o remount,noexec /cache'."
+
+[[checks]]
+category = "PARTITION"
+label = "nosuid on /cache"
+command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; else out=$(printf '%s\n' "$M" | grep ' /cache '); if [ -n "$out" ]; then printf '%s\n' "$out" | grep -q 'nosuid' && echo OK || echo MISSING; else echo NA; fi; fi'''
+safe_pattern = "^(OK|NA)$"
+level = "critical"
+description = "/cache must be nosuid to prevent setuid escalation from this writable region. NA means /cache is not a separate partition on this device."
+remediation = "Add 'nosuid' to the fstab entry for /cache and remount: 'mount -o remount,nosuid /cache'."
+
+[[checks]]
+category = "PARTITION"
+label = "noexec on /metadata"
+command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); out=$(printf '%s\n' "$M" | grep ' /metadata '); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; elif [ -z "$out" ]; then echo NA; elif printf '%s\n' "$out" | grep -q 'noexec'; then echo OK; else echo "MISSING"; printf '%s\n' "$out"; fi'''
+safe_pattern = "^(OK|NA)$"
+level = "warning"
+description = "/metadata stores file-based encryption metadata and should never need to execute binaries. NA means the device has no metadata partition (older A-only devices)."
+remediation = "Add 'noexec' to the fstab entry for /metadata and remount: 'mount -o remount,noexec /metadata'."
+
+[[checks]]
+category = "PARTITION"
+label = "nosuid on /metadata"
+command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); out=$(printf '%s\n' "$M" | grep ' /metadata '); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; elif [ -z "$out" ]; then echo NA; elif printf '%s\n' "$out" | grep -q 'nosuid'; then echo OK; else echo "MISSING"; printf '%s\n' "$out"; fi'''
+safe_pattern = "^(OK|NA)$"
+level = "critical"
+description = "/metadata must be nosuid; it is writable and a setuid binary placed there must not gain privilege. NA means the device has no metadata partition."
+remediation = "Add 'nosuid' to the fstab entry for /metadata and remount: 'mount -o remount,nosuid /metadata'."
+
+[[checks]]
+id = "PART-APEXVER-001"
+category = "PARTITION"
+label = "APEX Active Versions and Rollback State"
+command = '''A=$(cmd -w apexservice getActivePackages 2>/dev/null); case "$A" in ""|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*|*"Found 0 services"*) A="";; esac; PV=$(printf '%s\n' "$A" | awk '/(apexModuleName|packageName|moduleName)[ \t]*:[ \t]*[A-Za-z0-9_.]+/ { if (n != "") printf "%s@%s:%s\n", n, (v==""?"unset":v), (f==""?"unknown":f); match($0, /(apexModuleName|packageName|moduleName)[ \t]*:[ \t]*[A-Za-z0-9_.]+/); n=substr($0,RSTART,RLENGTH); sub(/.*:[ \t]*/,"",n); v=""; f=""; } /versionCode[ \t]*:[ \t]*[0-9]+/ { match($0, /versionCode[ \t]*:[ \t]*[0-9]+/); v=substr($0,RSTART,RLENGTH); sub(/.*:[ \t]*/,"",v); } /isFactory[ \t]*:[ \t]*(true|false)/ { match($0, /isFactory[ \t]*:[ \t]*(true|false)/); f=substr($0,RSTART,RLENGTH); sub(/.*:[ \t]*/,"",f); } END { if (n != "") printf "%s@%s:%s\n", n, (v==""?"unset":v), (f==""?"unknown":f) }' | sort -u); C=$(printf '%s\n' "$PV" | grep -c '@'); if [ "${C:-0}" = "0" ]; then PV=$(ls -d /apex/*@* 2>/dev/null | sed 's#.*/##' | sort -u); C=$(printf '%s\n' "$PV" | grep -c '@'); fi; S=$(ls -d /apex/*@* 2>/dev/null | wc -l); if [ "${C:-0}" = "0" ]; then N=$(ls -d /apex/*/ 2>/dev/null | sed 's#/$##;s#.*/##' | grep -v '@' | sort -u | tr '\n' ' '); [ -n "$N" ] && { echo "apex_versions=UNVERSIONED staged=${S:-0} modules=$N"; exit 0; }; echo "UNMEASURED apexservice silent and /apex not listable"; exit 0; fi; UC=$(printf '%s\n' "$PV" | grep -c ':false$'); U=$(printf '%s\n' "$PV" | grep ':false$' | sed 's/:false$//' | head -12 | tr '\n' ' '); echo "apex_count=$C updated=${UC:-0} staged=${S:-0} updated_modules=${U:-none}"'''
+safe_pattern = "."
+level = "info"
+empty_is_safe = false
+description = "Lists how many APEX modules are active, how many of them have been updated away from the factory build, how many versioned mount points are present, and which modules the updates are. APEX delivers updatable system components (ART, conscrypt, media, DNS resolver, tethering) outside the full OTA, each signed independently and verified at activation. The security question is which version is actually active: a module rolled back or pinned to an older build reintroduces whatever it had been patched for, and a versioned mount left behind indicates a staged or reverted activation. isFactory=false is the interesting state, because it marks the modules whose version is no longer the one the OTA shipped. An earlier form of this check printed the first twelve lines of the apexservice reply, which truncates the list to the first two or three modules on current builds and dropped conscrypt, the one module whose version answers what TLS code is running. It now parses name and version out of every record instead. apex_versions=UNVERSIONED means only the unversioned bind mounts were listable, so module names were collected without versions."
+remediation = "Compare the active module versions against the expected set for this build and security patch level. Investigate any module pinned below the platform version, since APEX modules carry their own security fixes independent of the OTA, and any staged mount that outlives its activation."
+binder_optional = true
+
+[[checks]]
+id = "PART-FSCK-001"
+category = "PARTITION"
+label = "Filesystem Repair Tool Permissions"
+command = '''T=''; for b in /system/bin/e2fsck /system/bin/fsck.f2fs /system/bin/fsck_msdos /system/bin/tune2fs /system/bin/make_f2fs /system/bin/mke2fs; do [ -e "$b" ] && T="$T $(ls -l $b 2>/dev/null | awk '{print $1" "$NF}')"; done; W=$(find /system/bin -maxdepth 1 \( -name 'fsck*' -o -name '*e2fs*' -o -name '*f2fs*' \) -perm -o+w 2>/dev/null | tr '\n' ' '); [ -n "$W" ] && echo "FSCK_TOOL_WORLD_WRITABLE $W" || { [ -z "$T" ] && echo NO_FSCK_TOOLS || echo "FSCK_TOOLS_PRESENT$T"; }'''
+safe_pattern = "^(NO_FSCK_TOOLS|FSCK_TOOLS_PRESENT)"
+level = "warning"
+empty_is_safe = false
+description = "Reports the filesystem repair and formatting tools present on the system partition and whether any is world-writable. These binaries run early in boot with high privilege and parse attacker-influenceable on-disk structures, so a malformed superblock on removable media or on a partition an attacker can reach becomes a parsing bug in a privileged context. A world-writable repair tool is a direct code-replacement path into early boot."
+remediation = "Remove write permission from any tool listed and confirm the system partition is mounted read-only. Remove formatting tools such as mke2fs and make_f2fs from production images that never reformat."
+why = "Repair tools parse untrusted on-disk structures with high privilege during early boot."
+risk_if_fail = "A writable repair binary is executed with privilege during boot, giving code execution before Android starts."
+
+[[checks]]
+category = "PARTITION"
+label = "Dynamic (Logical) Partition Inventory"
+command = '''M=$(ls /dev/block/mapper/ 2>/dev/null | grep -vE -- '-verity|by-uuid|^com\.android\.' | sort); D=$(getprop ro.boot.dynamic_partitions 2>/dev/null); if [ -z "$M" ]; then echo "dynamic=${D:-unset} logical=none"; else echo "dynamic=${D:-unset} count=$(printf '%s\n' "$M" | grep -c .)"; printf '%s\n' "$M" | tr '\n' ' '; echo; fi'''
+safe_pattern = "^dynamic="
+level = "info"
+description = "Logical partitions carved out of the super partition on devices using dynamic partitioning. Lists them by name, including both A/B copies where present. An unexpected logical partition is a repartitioning indicator that a check reading only /proc/partitions cannot see, because logical partitions appear as device-mapper nodes rather than as physical partitions."
+remediation = "Compare the logical partition set against the expected set for this build. Investigate any name that is not a standard Android partition or its _a/_b pair."
+why = "Dynamic partitions are invisible to a physical partition table listing."
+risk_if_fail = "A partition added or resized inside super goes unreported."

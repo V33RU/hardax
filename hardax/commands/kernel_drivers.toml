@@ -1,0 +1,211 @@
+# kernel_drivers - 16 checks
+# Values are byte-identical to the JSON bundle this replaced.
+# Multi-line literal strings ('''...''') hold shell and regex verbatim:
+# no escaping, and what you read is what runs on the device.
+
+[[checks]]
+id = "KDRV-DEVPERM-001"
+category = "KERNEL_DRIVERS"
+label = "World-Writable Device Nodes (Non-Standard)"
+command = "find /dev -maxdepth 2 -type c -perm -o+w | grep -vE '/dev/(null|zero|full|random|urandom|tty|ptmx|console|pts/.*|binder|hwbinder|vndbinder|ashmem.*|vfio/.*|dri/.*|kvm|vhost-vsock|pmsg0|ion|hwrng|xt_qtaguid|qtaguid|kmsg|fuse|kgsl-[0-9]d[0-9]|mali[0-9]*|pvrsrvkm|pvr_sync|galcore|ump)$' | head -15"
+safe_pattern = "."
+level = "info"
+empty_is_safe = true
+description = "Lists character device nodes writable by any process, excluding the set that is world-writable by design. The exclusions are not a judgement call: system/core/rootdir/ueventd.rc publishes the mode AOSP gives each node it creates, and the ones it sets to 0666, or 0222 in the case of pmsg0, are excluded here because finding them is finding the platform default. Those are null, zero, full, random, urandom, tty, ptmx, the ashmem and binder family, the vfio nodes, /dev/dri/*, /dev/kvm and /dev/vhost-vsock. Shell and kernel plumbing that is world-accessible by design but not listed in ueventd.rc is excluded on the same grounds: console, the pts nodes, kmsg, fuse, hwrng, ion and the qtaguid nodes. The vendor GPU nodes are excluded last, for a different reason: every app that renders must be able to open one, so they are world-writable on a correctly configured device, and KDRV-GPU-001 reports their ownership and permissions instead. The full vendor list is excluded rather than only the Adreno and Mali names, because excluding two vendors and not the rest fills this inventory with expected nodes on Imagination and Vivante parts and pushes real entries past the fifteen-entry cut. The HID and audio nodes are deliberately NOT excluded. AOSP confines /dev/uinput, /dev/uhid, /dev/hidraw* and /dev/snd/* to 0660, so on a correctly configured device they never match the world-write test and cost nothing here, while on a device where a vendor loosened them they are exactly what this inventory should show. /dev/tty0 is 0660 in AOSP even though /dev/tty is 0666, so the old pattern covering tty followed by any digits was wrong and hid a loosened console. Every remaining entry is an ioctl surface reachable from an unprivileged app or an untrusted native process, and vendor driver ioctls are where a large share of Android kernel privilege escalations live. Reported as an inventory rather than pass or fail because the legitimate set beyond the documented baseline is SoC-specific. KDRV-HIDNODE-001 and KDRV-NODEBASE-001 are what score the nodes that have a published baseline to depart from."
+remediation = "For each node listed, confirm the SELinux policy restricts it to the domains that need it and that the DAC permissions are not broader than the policy. Remove world write access from any node no app needs to reach directly."
+
+[[checks]]
+id = "KDRV-FASTRPC-001"
+category = "KERNEL_DRIVERS"
+label = "DSP / FastRPC Node Exposure"
+command = '''N=$(ls -d /dev/adsprpc-smd /dev/cdsprpc-smd /dev/fastrpc-adsp /dev/fastrpc-cdsp /dev/fastrpc* 2>/dev/null | sort -u | tr '\n' ' '); if [ -z "$N" ]; then echo NO_FASTRPC_NODE; else P=$(ls -l $N 2>/dev/null | awk '{print $1" "$NF}' | tr '\n' ' '); W=$(find /dev -maxdepth 1 -type c -perm -o+w -name '*rpc*' 2>/dev/null | tr '\n' ' '); echo "FASTRPC_PRESENT perms=$P world_writable=${W:-none}"; fi'''
+safe_pattern = "."
+level = "verify"
+empty_is_safe = false
+requires_manual_review = true
+description = "Reports whether the Qualcomm FastRPC remote-procedure nodes to the ADSP and CDSP are present and how they are permissioned. CVE-2024-43047 is a use-after-free in this driver that appeared on the CISA Known Exploited Vulnerabilities list, and it was reachable because the node is accessible to applications by design on Qualcomm hardware. The existing CVE-033 check evaluates only the security patch date; this reports the attack surface itself, so an auditor can see whether the driver is actually reachable on the device in front of them rather than inferring it from a date. Presence is normal on Qualcomm SoCs and is not a finding on its own."
+remediation = "Confirm the security patch level covers CVE-2024-43047 (see CVE-033) and that SELinux confines the fastrpc nodes to the domains that legitimately use the DSP. On a device with no DSP workload, remove app access to the node entirely."
+
+[[checks]]
+id = "KDRV-DMABUF-001"
+category = "KERNEL_DRIVERS"
+label = "DMA-BUF Heaps and Legacy ION Exposure"
+command = '''H=$(ls /dev/dma_heap/ 2>/dev/null | tr '\n' ' '); I=$([ -e /dev/ion ] && ls -l /dev/ion 2>/dev/null | awk '{print $1}'); echo "dma_heap=${H:-none} legacy_ion=${I:-absent}"'''
+safe_pattern = "."
+level = "info"
+empty_is_safe = false
+description = "Reports the DMA-BUF heaps exposed under /dev/dma_heap and whether the legacy /dev/ion node is still present. Both provide shared buffers between userspace, the GPU, the camera and the DSP, so a bug in a heap exporter or in the importing driver is reachable from an app that can open the node. The legacy ION allocator was removed from mainline in favour of DMA-BUF heaps and its continued presence indicates an older vendor kernel. Informational: the exposed heap set is SoC-specific and having heaps is normal."
+remediation = "Prefer DMA-BUF heaps over legacy ION when the kernel supports both, and confirm SELinux restricts each heap to the domains that need it. A device still exposing /dev/ion is running a kernel old enough to be worth checking against the ION CVE history."
+
+[[checks]]
+id = "KDRV-GPU-001"
+category = "KERNEL_DRIVERS"
+label = "GPU Device Node Permissions"
+command = '''N=$(ls -d /dev/kgsl-3d0 /dev/kgsl-2d0 /dev/mali0 /dev/mali /dev/pvrsrvkm /dev/pvr_sync /dev/galcore /dev/ump /dev/dri/card0 /dev/dri/card1 /dev/dri/renderD128 /dev/dri/renderD129 2>/dev/null | tr '\n' ' '); if [ -z "$N" ]; then echo NO_GPU_NODE; else ls -l $N 2>/dev/null | awk '{print $1" "$3":"$4" "$NF}'; fi'''
+safe_pattern = "."
+level = "info"
+empty_is_safe = false
+description = "Reports the ownership and permissions of the GPU device nodes. The GPU driver is one of the largest ioctl surfaces reachable from an unprivileged app, because every app that renders must be able to open it, and it has a long CVE history across Adreno (kgsl), Mali and the DRM render nodes. App access is required for normal operation, so this is an inventory for review rather than a pass or fail; what matters is that the node is confined by SELinux and that the kernel carries current patches. The node list is a candidate set rather than one name per vendor, because the node a given SoC exposes is not discoverable from a property: Adreno uses kgsl, Mali uses mali0, Imagination PowerVR uses pvrsrvkm, Vivante uses galcore, and a device may expose only the DRM card or render node. Imagination parts were previously absent from this list, so an Imagination-GPU device reported NO_GPU_NODE while its GPU node sat unexamined, and PowerVR carried 46 CVEs across the 2026 Android bulletins, the largest vendor cluster after the framework itself. A name that does not exist on a device costs nothing because ls skips it, so the list errs toward breadth."
+remediation = "Confirm the GPU driver is current against the SoC vendor advisories, and that SELinux confines the node to app and system domains rather than leaving it globally reachable."
+
+[[checks]]
+id = "KDRV-BINDER-001"
+category = "KERNEL_DRIVERS"
+label = "Binder Device Node Permissions"
+command = '''N=$(ls -d /dev/binder /dev/hwbinder /dev/vndbinder /dev/binderfs/* 2>/dev/null | tr '\n' ' '); if [ -z "$N" ]; then echo NO_BINDER_NODE; else ls -l $N 2>/dev/null | awk '{print $NF" "$1}' | tr '\n' ' '; echo; fi'''
+safe_pattern = "."
+level = "verify"
+empty_is_safe = false
+requires_manual_review = true
+description = "Reports the permissions of the binder, hwbinder and vndbinder nodes. Binder is the transport for essentially every privileged operation on Android, and the driver itself has produced several exploited use-after-free vulnerabilities including CVE-2019-2215 and CVE-2023-20938. The nodes are world-accessible by design because every app needs binder, so the permissions are expected to be broad; this check records them so an auditor can confirm they match the platform default rather than having been widened, and so a device using binderfs is visible."
+remediation = "Nothing to change under normal conditions. Confirm the permissions match the stock image for this build, and that the kernel carries the binder CVE fixes tracked in the CVE_INDICATORS category."
+
+[[checks]]
+id = "KDRV-DIAG-001"
+category = "KERNEL_DRIVERS"
+label = "Radio Diagnostic Interface Exposure"
+command = '''N=$(ls -d /dev/diag /dev/diag_router /dev/smd0 /dev/smd11 /dev/smdcntl0 /dev/at_usb0 /dev/ttyGS0 2>/dev/null | tr '\n' ' '); if [ -z "$N" ]; then echo NO_DIAG_NODE; else W=$(find /dev -maxdepth 1 \( -name 'diag*' -o -name 'smd*' -o -name 'at_*' -o -name 'ttyGS*' \) -perm -o+rw 2>/dev/null | tr '\n' ' '); [ -n "$W" ] && echo "DIAG_WORLD_ACCESSIBLE $W" || echo "DIAG_PRESENT_RESTRICTED $N"; fi'''
+safe_pattern = "^(NO_DIAG_NODE|DIAG_PRESENT_RESTRICTED)"
+level = "critical"
+empty_is_safe = false
+description = "Detects the Qualcomm DIAG, shared-memory and AT command interfaces and whether they are readable and writable by any process. The DIAG interface speaks directly to the modem and exposes memory peek and poke, NV item read and write, and logging of every call and message. When /dev/diag is world-accessible a local app reaches the baseband without any permission, and when it is exposed over USB it is reachable with physical access alone. NO_DIAG_NODE is treated as passing: most production builds remove these nodes and their absence is the correct state."
+remediation = "Remove the DIAG and AT nodes from production builds. Where a node must exist for manufacturing, restrict it to root with SELinux confinement and ensure it is not enumerated over USB in the shipping USB configuration."
+why = "DIAG gives direct modem access including memory read and write and NV item manipulation, with no Android permission involved."
+risk_if_fail = "A local app or anyone with physical USB access can read and alter modem state, intercept traffic and extract identifiers."
+
+[[checks]]
+id = "KDRV-THERMAL-001"
+category = "KERNEL_DRIVERS"
+label = "Thermal Control Interface Permissions"
+command = '''W=$(find /sys/class/thermal /sys/devices/virtual/thermal -maxdepth 3 -type f -perm -o+w | head -10); [ -z "$W" ] && echo NO_WORLD_WRITABLE_THERMAL || printf '%s\n' "$W"'''
+safe_pattern = "."
+level = "info"
+empty_is_safe = true
+description = "Lists thermal zone and cooling device sysfs files writable by any process. Writable trip points and cooling device states let an unprivileged process disable throttling, which on a fanless POS terminal, kiosk or embedded device is a route to sustained overheating, thermal shutdown or hardware damage, and on a phone is a battery and performance denial of service. Reported as an inventory rather than pass or fail because some platforms legitimately expose specific cooling controls to a privileged system group and the layout is entirely SoC-specific."
+remediation = "Restrict thermal sysfs writes to the system or thermal service UID and confirm SELinux labels the nodes so only the thermal HAL may write them."
+
+[[checks]]
+id = "KDRV-WATCHQ-001"
+category = "KERNEL_DRIVERS"
+label = "Kernel watch_queue Notification Surface"
+command = '''V=$(uname -r 2>/dev/null); C=""; OBS=0; if [ -r /proc/config.gz ]; then C=$(zcat /proc/config.gz 2>/dev/null | grep "^CONFIG_WATCH_QUEUE="); OBS=1; fi; if [ -z "$C" ] && [ -n "$V" ] && [ -r "/boot/config-$V" ]; then C=$(grep "^CONFIG_WATCH_QUEUE=" < "/boot/config-$V" 2>/dev/null); OBS=1; fi; if [ -z "$C" ] && [ -r /proc/config ]; then C=$(grep "^CONFIG_WATCH_QUEUE=" < /proc/config 2>/dev/null); OBS=1; fi; if [ -n "$C" ]; then case "$C" in *=y) echo "watch_queue=ENABLED $C"; exit 0;; esac; fi; if [ "$OBS" = "0" ]; then echo "NOT_OBSERVABLE kernel config not readable from this shell, CONFIG_WATCH_QUEUE undetermined"; exit 0; fi; echo "watch_queue=DISABLED basis=config"'''
+safe_pattern = "^(watch_queue=DISABLED|NOT_OBSERVABLE)"
+level = "warning"
+empty_is_safe = false
+null_is_safe = false
+description = "Scores CONFIG_WATCH_QUEUE, the kernel feature behind the pipe-backed keyring and device notification queues. The option is a bool, so it is either compiled in or absent and there is no module to load later. CVE-2022-0995, which CISA added to its exploited catalog on 2026-08-26, is an out-of-bounds write in watch_queue_set_filter reachable by any local user when the feature is present. Nothing in the bundle read this symbol before. The verdict is a function of this one option and nothing else: the general module-loading switch is scored by Kernel Modules Disabled and is not re-read here. Android does not need watch_queue for any platform function, so on a device built without it the subsystem cannot be reached at all, which is why this is reported as configuration rather than as a patch-level question. That property also makes the check outlive the specific CVE: a device with the option off was never reachable by this bug and is not reachable by the next one in the same subsystem."
+remediation = "Build the kernel with CONFIG_WATCH_QUEUE unset unless a platform component depends on pipe-backed notifications. Removing the option eliminates the reachable surface rather than patching one bug inside it."
+why = "An out-of-bounds write primitive reachable by any local process, independent of SELinux domain."
+risk_if_fail = "Local privilege escalation from an unprivileged process or app sandbox."
+
+[[checks]]
+id = "KDRV-EBTABLES-001"
+category = "KERNEL_DRIVERS"
+label = "Bridge Netfilter ebtables Target Surface"
+command = '''V=$(uname -r 2>/dev/null); C=""; OBS=0; if [ -r /proc/config.gz ]; then C=$(zcat /proc/config.gz 2>/dev/null | grep -E "^CONFIG_BRIDGE_(EBT_SNAT|NF_EBTABLES)="); OBS=1; fi; if [ -z "$C" ] && [ -n "$V" ] && [ -r "/boot/config-$V" ]; then C=$(grep -E "^CONFIG_BRIDGE_(EBT_SNAT|NF_EBTABLES)=" < "/boot/config-$V" 2>/dev/null); OBS=1; fi; if [ -z "$C" ] && [ -r /proc/config ]; then C=$(grep -E "^CONFIG_BRIDGE_(EBT_SNAT|NF_EBTABLES)=" < /proc/config 2>/dev/null); OBS=1; fi; L=$(grep -cE "^(ebt_snat|ebtable_nat|ebtables|br_netfilter) " /proc/modules 2>/dev/null | head -1); L=${L:-0}; D=$(find /vendor/lib/modules /vendor_dlkm/lib/modules /system/lib/modules /system_dlkm/lib/modules /odm/lib/modules /lib/modules -maxdepth 4 \( -name "ebt_snat.ko" -o -name "ebtable_nat.ko" -o -name "ebtables.ko" \) 2>/dev/null | head -2 | tr "\n" " "); if [ "$L" != "0" ]; then echo "ebt_snat=ENABLED basis=loaded modules=$L"; exit 0; fi; case "$C" in *=y) echo "ebt_snat=ENABLED basis=builtin $C"; exit 0;; *=m) echo "ebt_snat=ENABLED basis=module $C"; exit 0;; esac; if [ -n "$D" ]; then echo "ebt_snat=ENABLED basis=ondisk $D"; exit 0; fi; if [ "$OBS" = "0" ] && [ ! -r /proc/modules ]; then echo "UNMEASURED kernel config unreadable and /proc/modules unreadable"; exit 0; fi; if [ "$OBS" = "0" ]; then echo "NOT_OBSERVABLE kernel config not readable, driver not loaded, no module file found"; exit 0; fi; echo "ebt_snat=DISABLED basis=config"'''
+safe_pattern = "^(ebt_snat=DISABLED|NOT_OBSERVABLE)"
+level = "warning"
+empty_is_safe = false
+null_is_safe = false
+description = "Scores whether the bridge netfilter ebtables targets are reachable, read from the kernel config, the loaded module list and the module files on disk, so a device that merely autoloads the module on first use is still reported. CVE-2026-53266, added to the CISA exploited catalog on 2026-09-18, is an out-of-bounds write in the ebtables SNAT target: an ARP sender hardware address rewrite writes directly into a nonlinear socket buffer fragment backed by a spliced file. Reaching it needs CAP_NET_ADMIN, which an unprivileged process can obtain inside a user namespace. That namespace half of the precondition is already scored by the unprivileged user namespaces check and is deliberately not re-read here, so one misconfiguration cannot produce two findings. This check owns the ebtables surface alone. Android has no platform use for ebtables, so its presence on a device is vendor-added."
+remediation = "Build without CONFIG_BRIDGE_EBT_SNAT and CONFIG_BRIDGE_NF_EBTABLES, or if the modules must ship, blacklist them so they cannot be autoloaded by an unprivileged socket operation."
+why = "Bridge netfilter is unused on Android yet ships enabled on some vendor kernels, giving a write primitive to anything that can enter a user namespace."
+risk_if_fail = "Out-of-bounds kernel write leading to local privilege escalation."
+
+[[checks]]
+id = "KDRV-AFALG-001"
+category = "KERNEL_DRIVERS"
+label = "AF_ALG Crypto User API Socket Surface"
+command = '''V=$(uname -r 2>/dev/null); C=""; OBS=0; if [ -r /proc/config.gz ]; then C=$(zcat /proc/config.gz 2>/dev/null | grep -E "^CONFIG_CRYPTO_USER_API(_[A-Z]+)?="); OBS=1; fi; if [ -z "$C" ] && [ -n "$V" ] && [ -r "/boot/config-$V" ]; then C=$(grep -E "^CONFIG_CRYPTO_USER_API(_[A-Z]+)?=" < "/boot/config-$V" 2>/dev/null); OBS=1; fi; if [ -z "$C" ] && [ -r /proc/config ]; then C=$(grep -E "^CONFIG_CRYPTO_USER_API(_[A-Z]+)?=" < /proc/config 2>/dev/null); OBS=1; fi; L=$(grep -cE "^(algif_skcipher|algif_hash|algif_aead|algif_rng) " /proc/modules 2>/dev/null | head -1); L=${L:-0}; D=$(find /vendor/lib/modules /vendor_dlkm/lib/modules /system/lib/modules /system_dlkm/lib/modules /odm/lib/modules /lib/modules -maxdepth 4 \( -name "algif_skcipher.ko" -o -name "algif_hash.ko" -o -name "algif_aead.ko" \) 2>/dev/null | head -2 | tr "\n" " "); if [ "$L" != "0" ]; then echo "af_alg=ENABLED basis=loaded modules=$L"; exit 0; fi; case "$C" in *=y) echo "af_alg=ENABLED basis=builtin $C"; exit 0;; *=m) echo "af_alg=ENABLED basis=module $C"; exit 0;; esac; if [ -n "$D" ]; then echo "af_alg=ENABLED basis=ondisk $D"; exit 0; fi; if [ "$OBS" = "0" ] && [ ! -r /proc/modules ]; then echo "UNMEASURED kernel config unreadable and /proc/modules unreadable"; exit 0; fi; if [ "$OBS" = "0" ]; then echo "NOT_OBSERVABLE kernel config not readable, driver not loaded, no module file found"; exit 0; fi; echo "af_alg=DISABLED basis=config"'''
+safe_pattern = "^(af_alg=DISABLED|NOT_OBSERVABLE)"
+level = "warning"
+empty_is_safe = false
+null_is_safe = false
+description = "Scores whether the AF_ALG socket family is available, which is what exposes the kernel crypto API to userspace. CVE-2025-39964, added to the CISA exploited catalog on 2026-09-18, is a race on concurrent writes to the same AF_ALG socket that leaves the socket's internal state inconsistent. The family is only reachable when CONFIG_CRYPTO_USER_API and one of its transforms is enabled, and Android applications use the Keystore and BoringSSL rather than AF_ALG, so on most builds this is surface with no consumer. Read from the kernel config, the loaded module list and the module files on disk, because the algif transforms are usually tristate and autoload on the first socket call. The verdict depends on this one property, so it does not overlap the crypto policy checks, which score algorithms and key sizes rather than whether the userspace socket interface exists."
+remediation = "Build without CONFIG_CRYPTO_USER_API and its algif transforms unless a userspace component uses AF_ALG. If the modules ship, blacklist them so a socket call cannot autoload them."
+why = "A kernel attack surface with no Android platform consumer, reachable by an ordinary socket call."
+risk_if_fail = "Kernel state corruption from an unprivileged process, usable as a privilege escalation primitive."
+
+[[checks]]
+id = "KDRV-KTLS-001"
+category = "KERNEL_DRIVERS"
+label = "Kernel TLS Offload Receive Path Surface"
+command = '''V=$(uname -r 2>/dev/null); C=""; OBS=0; if [ -r /proc/config.gz ]; then C=$(zcat /proc/config.gz 2>/dev/null | grep "^CONFIG_TLS="); OBS=1; fi; if [ -z "$C" ] && [ -n "$V" ] && [ -r "/boot/config-$V" ]; then C=$(grep "^CONFIG_TLS=" < "/boot/config-$V" 2>/dev/null); OBS=1; fi; if [ -z "$C" ] && [ -r /proc/config ]; then C=$(grep "^CONFIG_TLS=" < /proc/config 2>/dev/null); OBS=1; fi; L=$(grep -cE "^(tls) " /proc/modules 2>/dev/null | head -1); L=${L:-0}; D=$(find /vendor/lib/modules /vendor_dlkm/lib/modules /system/lib/modules /system_dlkm/lib/modules /odm/lib/modules /lib/modules -maxdepth 4 \( -name "tls.ko" \) 2>/dev/null | head -2 | tr "\n" " "); if [ "$L" != "0" ]; then echo "ktls=ENABLED basis=loaded modules=$L"; exit 0; fi; case "$C" in *=y) echo "ktls=ENABLED basis=builtin $C"; exit 0;; *=m) echo "ktls=ENABLED basis=module $C"; exit 0;; esac; if [ -n "$D" ]; then echo "ktls=ENABLED basis=ondisk $D"; exit 0; fi; if [ "$OBS" = "0" ] && [ ! -r /proc/modules ]; then echo "UNMEASURED kernel config unreadable and /proc/modules unreadable"; exit 0; fi; if [ "$OBS" = "0" ]; then echo "NOT_OBSERVABLE kernel config not readable, driver not loaded, no module file found"; exit 0; fi; echo "ktls=DISABLED basis=config"'''
+safe_pattern = "^(ktls=DISABLED|NOT_OBSERVABLE)"
+level = "warning"
+empty_is_safe = false
+null_is_safe = false
+description = "Scores CONFIG_TLS, the in-kernel TLS record layer. CVE-2025-39682, added to the CISA exploited catalog on 2026-09-18, is a missing check in the kernel TLS receive path where a zero-length record taken from rx_list bypasses the intended recvmsg record-type handling. Android terminates TLS in userspace through BoringSSL, so the in-kernel record layer is normally unused and its presence is surface without a consumer. The symbol is matched exactly, with the trailing equals sign, so CONFIG_TLS_DEVICE and other symbols that merely start with the same text are not counted. Evidence is taken from the kernel config, the loaded module list and the on-disk module file, since CONFIG_TLS is usually tristate and the module autoloads when a socket requests the TLS upper layer protocol."
+remediation = "Build without CONFIG_TLS unless a platform component uses kernel TLS offload. If the module ships, blacklist it so a setsockopt call cannot autoload it."
+why = "An unused in-kernel protocol layer that an unprivileged socket option can bring into play."
+risk_if_fail = "Kernel memory disclosure or corruption through the TLS receive path."
+
+[[checks]]
+id = "KDRV-TIPC-001"
+category = "KERNEL_DRIVERS"
+label = "TIPC Cluster Protocol Surface"
+command = '''V=$(uname -r 2>/dev/null); C=""; OBS=0; if [ -r /proc/config.gz ]; then C=$(zcat /proc/config.gz 2>/dev/null | grep "^CONFIG_TIPC="); OBS=1; fi; if [ -z "$C" ] && [ -n "$V" ] && [ -r "/boot/config-$V" ]; then C=$(grep "^CONFIG_TIPC=" < "/boot/config-$V" 2>/dev/null); OBS=1; fi; if [ -z "$C" ] && [ -r /proc/config ]; then C=$(grep "^CONFIG_TIPC=" < /proc/config 2>/dev/null); OBS=1; fi; L=$(grep -cE "^tipc " /proc/modules 2>/dev/null | head -1); L=${L:-0}; P=$(grep -cE "^TIPC " /proc/net/protocols 2>/dev/null | head -1); P=${P:-0}; D=$(find /vendor/lib/modules /vendor_dlkm/lib/modules /system/lib/modules /system_dlkm/lib/modules /odm/lib/modules /lib/modules -maxdepth 4 \( -name "tipc.ko" -o -name "tipc.ko.gz" -o -name "tipc.ko.xz" \) 2>/dev/null | head -2 | tr "\n" " "); if [ "$L" != "0" ]; then echo "tipc=ENABLED basis=loaded modules=$L"; exit 0; fi; if [ "$P" != "0" ]; then echo "tipc=ENABLED basis=protocols registered in /proc/net/protocols"; exit 0; fi; case "$C" in *=y) echo "tipc=ENABLED basis=builtin $C"; exit 0;; *=m) echo "tipc=ENABLED basis=module $C"; exit 0;; esac; if [ -n "$D" ]; then echo "tipc=ENABLED basis=ondisk $D"; exit 0; fi; if [ "$OBS" = "0" ] && [ ! -r /proc/modules ] && [ ! -r /proc/net/protocols ]; then echo "UNMEASURED kernel config, /proc/modules and /proc/net/protocols all unreadable"; exit 0; fi; if [ "$OBS" = "0" ]; then echo "NOT_OBSERVABLE kernel config not readable, tipc not loaded or registered, no module file found"; exit 0; fi; echo "tipc=DISABLED basis=config"'''
+safe_pattern = "^(tipc=DISABLED|NOT_OBSERVABLE)"
+level = "warning"
+empty_is_safe = false
+null_is_safe = false
+description = "Scores whether the TIPC protocol stack is reachable. TIPC (Transparent Inter-Process Communication) is a Linux cluster-messaging protocol for communication between nodes of a compute cluster. Android has no platform use for it, so on a phone, panel or point-of-sale device its presence is kernel configuration carried in from a generic defconfig rather than a feature anything calls. The September 2026 Android bulletin lists CVE-2026-52993 against it: a critical remote code execution issue in the kernel, requiring no additional execution privileges and no user interaction, with the bulletin naming Transparent Inter-Process Communication as the subcomponent. CONFIG_TIPC is matched with its trailing equals sign, so CONFIG_TIPC_MEDIA_IB, CONFIG_TIPC_MEDIA_UDP, CONFIG_TIPC_CRYPTO and CONFIG_TIPC_DIAG, which are separate options, do not make this report enabled. Four evidence sources are read and the output names which one answered: the loaded module list, the registered protocol list in /proc/net/protocols, the kernel config, and the module file on disk. The protocol list is read because a shell can be denied /proc/modules while /proc/net stays readable, and a module already registered with the network stack is reachable whether or not the module list can be seen. The verdict is a function of this one option, so it does not overlap the port and socket inventories in the network category, which enumerate what is listening rather than which protocol families the kernel will accept a socket for."
+remediation = "Build the kernel with CONFIG_TIPC unset. Android has no component that opens an AF_TIPC socket, so removing the option eliminates the surface rather than patching one bug inside it. If the module must ship, blacklist it so an unprivileged socket call cannot autoload it, and confirm SELinux denies the socket class to app and vendor domains."
+why = "A cluster-messaging protocol with no Android consumer, carrying a critical remote code execution issue reachable with no user interaction."
+risk_if_fail = "Remote code execution in kernel context from the network, with no user interaction."
+
+[[checks]]
+id = "KDRV-HYPNODE-001"
+category = "KERNEL_DRIVERS"
+label = "Hypervisor Guest Control Node Permissions"
+command = '''C="/dev/kvm /dev/gzvm /dev/gunyah /dev/hvc0"; N=$(ls -d $C 2>/dev/null | tr "\n" " "); P=$(getprop ro.boot.hypervisor.protected_vm.supported 2>/dev/null); V=$(getprop ro.boot.hypervisor.vm.supported 2>/dev/null); if [ -z "$N" ]; then if ls -d $C 2>&1 | grep -qi "permission denied"; then echo "UNMEASURED hypervisor node present but not listable from this shell"; exit 0; fi; echo "hyp_node=NONE vm_supported=${V:-unset} protected_vm=${P:-unset}"; exit 0; fi; W=""; G=""; for f in $N; do M=$(ls -l "$f" 2>/dev/null | awk "{print \$1}"); case "$M" in ????????w*) W="$W $f($M)";; ?????w*) G="$G $f($M)";; esac; done; if [ -n "$W" ]; then echo "hyp_node=WORLD_WRITABLE$W"; exit 0; fi; if [ -n "$G" ]; then echo "hyp_node=GROUP_WRITABLE$G"; exit 0; fi; echo "hyp_node=RESTRICTED nodes=$N vm_supported=${V:-unset} protected_vm=${P:-unset}"'''
+safe_pattern = "."
+level = "info"
+empty_is_safe = false
+null_is_safe = false
+description = "Reports which hypervisor guest-control device nodes exist and who may write them. Across the 2026 Android bulletins the hypervisor is the largest kernel cluster: 22 CVEs under the pKVM and Protected Kernel-Based Virtual Machine subcomponents, 7 under MediaTek geniezone, which is the same surface from a second vendor, and 4 more under pKVM SMMU and pKVM SMMUv3. The node list is a candidate set because the node depends on the hypervisor the SoC ships: /dev/kvm for pKVM under the Android Virtualization Framework, /dev/gzvm for MediaTek GenieZone, /dev/gunyah for the Qualcomm hypervisor. The gzvm name is taken from vendor driver and VMM sources rather than from a device, so it is a candidate, and a name that does not exist costs nothing because ls skips it. This is an inventory for review rather than a pass or fail, and the reason is specific: AOSP itself ships /dev/kvm world-writable. system/core/rootdir/ueventd.rc sets it to 0666 root root, because the Android Virtualization Framework is designed so that any app may ask to create a guest, and SELinux, not the file mode, is what decides which domains may open the node. Failing on a world-writable /dev/kvm would therefore report a finding on every stock device that supports AVF, which is the opposite of useful. What matters on review is whether the node is confined by SELinux and whether the device needs a hypervisor at all. BOOT-PKVM-001 already reports the ro.boot.hypervisor properties, so those are printed here as context only, which keeps one configuration from producing two findings."
+remediation = "Treat this as review material, not a defect. Confirm the node carries its own SELinux type and that no app or vendor domain outside the virtualization stack is granted access to it, since the file mode is deliberately permissive on AOSP and SELinux is the real gate. On a device with no use for guest virtual machines, build without the hypervisor driver so the node does not exist. A vendor node such as /dev/gzvm or /dev/gunyah that is world-writable deserves a closer look than /dev/kvm does, because there is no AOSP baseline saying it should be."
+why = "The largest kernel CVE cluster in the 2026 bulletins, and the node mode alone cannot be scored because AOSP ships /dev/kvm at 0666 by design."
+risk_if_fail = "Reported for review. An unconfined guest-control node puts an untrusted process in reach of hypervisor code."
+
+[[checks]]
+id = "KDRV-HIDNODE-001"
+category = "KERNEL_DRIVERS"
+label = "HID User-Space Device Node Permissions"
+command = '''C="/dev/uhid /dev/uinput /dev/hidraw0 /dev/hidraw1 /dev/hidraw2 /dev/hidraw3"; N=$(ls -d $C 2>/dev/null | tr "\n" " "); if [ -z "$N" ]; then if ls -d $C 2>&1 | grep -qi "permission denied"; then echo "UNMEASURED HID node present but not listable from this shell"; exit 0; fi; echo "hid_node=NONE"; exit 0; fi; W=""; OK=""; for f in $N; do M=$(ls -l "$f" 2>/dev/null | awk "{print \$1}"); O=$(ls -l "$f" 2>/dev/null | awk "{print \$3\":\"\$4}"); case "$M" in ????????w*) W="$W $f($M $O)";; *) OK="$OK $f($M $O)";; esac; done; if [ -n "$W" ]; then echo "hid_node=WORLD_WRITABLE$W"; exit 0; fi; echo "hid_node=RESTRICTED$OK"'''
+safe_pattern = "^(hid_node=(NONE|RESTRICTED)|UNMEASURED)"
+level = "warning"
+empty_is_safe = false
+null_is_safe = false
+description = "Scores whether the user-space HID nodes stand open to every process. /dev/uhid lets a process create a HID device from user space, and /dev/hidraw* carries raw HID reports, so between them they are how HID report parsing is reached without attaching physical hardware. The 2026 Android bulletins list five issues in that parsing path: two under the Kernel components HID subcomponent, two under Human Interface Device, and one under Wacom HID in the Pixel bulletin. Unlike the GPU and hypervisor nodes, these have a published AOSP baseline that is not world-writable, which is what makes the mode scoreable here: system/core/rootdir/ueventd.rc sets /dev/uhid and /dev/uinput to 0660 uhid uhid and /dev/hidraw* to 0660 system system. Group-writable is therefore the intended state and reads clean; the owning user and group are printed so a reviewer can see whether the node was handed to a broader group than AOSP assigns. Only a world-writable node is a finding, because that is a departure from the platform baseline rather than the baseline itself. The verdict is a function of the node mode alone. KDRV-DEVPERM-001 lists world-writable character devices as an inventory that never fails and truncates at fifteen entries, so a loosened HID node can be pushed off that list by unrelated vendor nodes; this scores it. Group-writable detection is additive on top of that inventory, which looks only for the other-write bit."
+remediation = "Restore the AOSP modes in ueventd.rc: /dev/uhid and /dev/uinput at 0660 uhid uhid, /dev/hidraw* at 0660 system system. If a vendor component needs access, add it to the owning group rather than widening the mode, and confirm SELinux denies the node to app domains. If the device has no Bluetooth or USB HID function at all, build without CONFIG_UHID and CONFIG_HIDRAW so the nodes do not exist."
+why = "A world-writable HID node departs from the AOSP 0660 baseline and puts kernel HID report parsing, which carried five issues across the 2026 bulletins, in reach of any process."
+risk_if_fail = "Any process can create a HID device or read raw HID reports, reaching kernel HID parsing code and the input events of the user."
+
+[[checks]]
+id = "KDRV-IOMMU-001"
+category = "KERNEL_DRIVERS"
+label = "IOMMU DMA Translation Enforcement"
+command = '''V=$(uname -r 2>/dev/null); CM=$(cat /proc/cmdline 2>/dev/null); C=""; OBS=0; if [ -r /proc/config.gz ]; then C=$(zcat /proc/config.gz 2>/dev/null | grep -E "^(CONFIG_IOMMU_DEFAULT_(PASSTHROUGH|DMA_STRICT|DMA_LAZY)|CONFIG_IOMMU_SUPPORT)="); OBS=1; fi; if [ -z "$C" ] && [ -n "$V" ] && [ -r "/boot/config-$V" ]; then C=$(grep -E "^(CONFIG_IOMMU_DEFAULT_(PASSTHROUGH|DMA_STRICT|DMA_LAZY)|CONFIG_IOMMU_SUPPORT)=" < "/boot/config-$V" 2>/dev/null); OBS=1; fi; if [ -z "$C" ] && [ -r /proc/config ]; then C=$(grep -E "^(CONFIG_IOMMU_DEFAULT_(PASSTHROUGH|DMA_STRICT|DMA_LAZY)|CONFIG_IOMMU_SUPPORT)=" < /proc/config 2>/dev/null); OBS=1; fi; G=$(ls /sys/kernel/iommu_groups 2>/dev/null | head -1); P=""; case "$CM" in *iommu.passthrough=1*|*iommu.passthrough=y*|*iommu=pt*) P="cmdline";; esac; if [ -z "$P" ]; then case "$CM" in *arm-smmu.disable_bypass=0*|*arm_smmu.disable_bypass=0*) P="cmdline-smmu-bypass";; esac; fi; if [ -n "$P" ]; then echo "dma_xlate=PASSTHROUGH basis=$P"; exit 0; fi; case "$C" in *CONFIG_IOMMU_DEFAULT_PASSTHROUGH=y*) echo "dma_xlate=PASSTHROUGH basis=config CONFIG_IOMMU_DEFAULT_PASSTHROUGH=y"; exit 0;; esac; MODE=unset; case "$C" in *CONFIG_IOMMU_DEFAULT_DMA_STRICT=y*) MODE=strict;; *CONFIG_IOMMU_DEFAULT_DMA_LAZY=y*) MODE=lazy;; esac; if [ -n "$G" ]; then echo "dma_xlate=ENFORCING basis=groups tlb=$MODE first_group=$G"; exit 0; fi; case "$C" in *CONFIG_IOMMU_SUPPORT=y*) echo "dma_xlate=ENFORCING basis=config tlb=$MODE no_groups_bound"; exit 0;; esac; if [ "$OBS" = "0" ] && [ ! -d /sys/kernel/iommu_groups ]; then echo "UNMEASURED kernel config unreadable and /sys/kernel/iommu_groups absent"; exit 0; fi; if [ "$OBS" = "0" ]; then echo "NOT_OBSERVABLE kernel config not readable and no IOMMU group is bound"; exit 0; fi; echo "dma_xlate=NO_IOMMU basis=config CONFIG_IOMMU_SUPPORT not set"'''
+safe_pattern = "^(dma_xlate=(ENFORCING|NO_IOMMU)|NOT_OBSERVABLE|UNMEASURED)"
+level = "warning"
+empty_is_safe = false
+null_is_safe = false
+description = "Scores whether the IOMMU translates device DMA or is set to pass it through untranslated. With translation enforced, a peripheral or an accelerator can only reach the memory its driver mapped for it; in passthrough mode it can reach all of physical memory, which turns a bug in any DMA capable block into a direct read or write of kernel memory. The 2026 Android bulletins put seven issues on this surface: two under the Kernel IOMMU subcomponent, one under Iommu in the Pixel bulletin, three under pKVM SMMUv3 and one under pKVM SMMU, and the SMMU is also what isolates a protected guest's assigned devices from the host. Four evidence sources are read and the output names which one answered: the kernel command line, which can override the built-in default at boot; the kernel config; the bound IOMMU groups under /sys/kernel/iommu_groups, which is the runtime proof that translation is actually in effect rather than merely compiled in; and the strict or lazy TLB invalidation mode, which is reported as detail because lazy invalidation leaves a window where a freed mapping is still live. Only explicit passthrough is a finding. A device whose kernel has no IOMMU support at all is reported as NO_IOMMU and reads clean, because the absence of an SMMU in the hardware is not a configuration decision anyone can change from the build, and this project does not score hardware facts as misconfigurations. The CONFIG_IOMMU_* symbol spellings were verified against a real kernel config before being written here; the arm-smmu.disable_bypass parameter name comes from the arm-smmu driver and is matched in both its hyphen and underscore spellings, so a spelling that does not exist on a given kernel simply fails to match rather than producing a wrong verdict."
+remediation = "Remove iommu.passthrough=1, iommu=pt and arm-smmu.disable_bypass=0 from the kernel command line and from the bootloader's appended arguments, and build with CONFIG_IOMMU_DEFAULT_PASSTHROUGH unset. Prefer CONFIG_IOMMU_DEFAULT_DMA_STRICT over DMA_LAZY where the throughput cost is acceptable, since lazy invalidation leaves a freed mapping reachable until the next flush. Passthrough is a performance and bring-up setting; shipping it disables the isolation the SMMU exists to provide."
+why = "Passthrough gives every DMA capable peripheral and accelerator the whole of physical memory, on a surface carrying seven issues across the 2026 bulletins."
+risk_if_fail = "A peripheral, accelerator or assigned guest device can read and write kernel memory directly, bypassing both page tables and the hypervisor's guest isolation."
+
+[[checks]]
+id = "KDRV-NODEBASE-001"
+category = "KERNEL_DRIVERS"
+label = "AOSP Device Node Mode Baseline"
+command = '''D="/dev/input /dev/snd /dev/graphics /dev/dma_heap /dev/bus/usb"; F="/dev/tun /dev/ppp /dev/rtc0 /dev/hw_random /dev/mtp_usb /dev/usb_accessory /dev/tty0"; SEEN=0; H=""; DN=0; for d in $D; do if [ -d "$d" ]; then SEEN=1; A=$(find "$d" -maxdepth 2 -perm -o+w 2>&1); DN=$((DN + $(printf '%s\n' "$A" | grep -c "Permission denied"))); R=$(printf '%s\n' "$A" | grep -v "Permission denied" | grep "^/" | head -6 | tr "\n" " "); H="$H $R"; fi; done; for f in $F; do if [ -e "$f" ]; then SEEN=1; M=$(ls -l "$f" 2>/dev/null | awk "{print \$1}"); case "$M" in ????????w*) H="$H $f($M)";; esac; fi; done; H=$(echo "$H" | tr -s " "); if [ "$H" != " " ] && [ -n "$(echo "$H" | tr -d " ")" ]; then echo "node_baseline=LOOSENED$H"; exit 0; fi; if [ "$SEEN" = "0" ]; then echo "NOT_OBSERVABLE none of the baseline device nodes or directories are present"; exit 0; fi; if [ "${DN:-0}" != "0" ]; then echo "UNMEASURED no loosened node found but ${DN} path(s) denied during the sweep"; exit 0; fi; echo "node_baseline=CONFORMING"'''
+safe_pattern = "^(node_baseline=CONFORMING|NOT_OBSERVABLE)"
+level = "warning"
+empty_is_safe = false
+null_is_safe = false
+description = "Scores the device nodes that AOSP restricts and reports any that stand writable by every process. The baseline is not inferred: system/core/rootdir/ueventd.rc publishes a mode, user and group for each node the platform creates, and it divides them into two groups. Some are world-writable on purpose, because every app needs them: null, zero, full, ptmx, tty, random, urandom, the ashmem and binder family, the vfio nodes, /dev/dri/*, /dev/kvm and /dev/vhost-vsock. The rest are deliberately confined to a group, and those are what this check reads: /dev/input/* at 0660 root input, /dev/snd/* at 0660 system audio, /dev/graphics/* at 0660 root graphics, /dev/dma_heap/* at 0444 system system, /dev/bus/usb/* at 0660 root usb, /dev/tun at 0660 system vpn, /dev/ppp at 0660 radio vpn, /dev/rtc0 at 0640 system system, /dev/hw_random at 0400, /dev/mtp_usb and /dev/usb_accessory at 0660 root usb, and /dev/tty0 at 0660 root system. Any of those standing world-writable is a departure from the published platform baseline, usually introduced by a vendor or ODM ueventd.rc that imports after the AOSP one and loosens an entry. The impact is concrete and differs per node: a world-writable /dev/input/* lets any process read every touch and key event and inject its own, which is a full input spoofing and keylogging primitive without any permission; a world-writable /dev/tun lets any process read and write VPN traffic. The verdict is a function of the file mode alone. The HID nodes are deliberately excluded here and scored by KDRV-HIDNODE-001 instead, so a single loosened HID node cannot produce two findings."
+remediation = "Find the ueventd.rc entry that loosened the node. Vendor and ODM files at /vendor/etc/ueventd.rc and /odm/etc/ueventd.rc are imported by the AOSP file and override it, so a mode set there wins. Restore the AOSP mode and add the component that needed access to the owning group rather than widening the mode to all. Verify on the running device with ls -l rather than from the source file, because the last matching rule is the one that applies."
+why = "A node AOSP confines to a group standing open to every process, which is a vendor departure from the published platform baseline and not a hardware fact."
+risk_if_fail = "Depending on the node: any process can read and inject touch and key events, capture audio, read VPN traffic, or reach a USB or DMA heap interface with no permission."

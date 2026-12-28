@@ -2,7 +2,7 @@
 
 Every case here is a status a real device produced, or the exact output a
 past defect produced. The check definition is loaded from the shipped
-commands/*.json rather than synthesised, so a safe_pattern or level edit
+commands/*.toml rather than synthesised, so a safe_pattern or level edit
 that would reintroduce a fixed false positive fails this suite.
 
 To add a case: append to tests/fixtures/device_outputs.json as

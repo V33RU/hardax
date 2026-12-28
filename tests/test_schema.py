@@ -10,7 +10,8 @@ from collections import Counter
 import pytest
 from jsonschema import Draft7Validator
 
-from conftest import COMMANDS_DIR, SCHEMA_PATH, REPO_ROOT, load_all_checks
+from conftest import (COMMANDS_DIR, SCHEMA_PATH, REPO_ROOT, load_all_checks,
+                      command_files, load_command_file)
 
 
 def _schema():
@@ -24,9 +25,11 @@ def test_schema_file_ships_and_is_valid_draft7():
 
 def test_every_command_file_matches_schema():
     validator = Draft7Validator(_schema())
+    files = command_files()
+    assert files, "no check bundles found in hardax/commands - the glob is wrong"
     errors = []
-    for fp in sorted(glob.glob(os.path.join(COMMANDS_DIR, "*.json"))):
-        data = json.load(open(fp, encoding="utf-8"))
+    for fp in files:
+        data = load_command_file(fp)
         for err in validator.iter_errors(data):
             errors.append(f"{os.path.basename(fp)}: {list(err.path)}: {err.message}")
     assert not errors, "schema violations:\n" + "\n".join(errors)

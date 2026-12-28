@@ -28,7 +28,7 @@ one week and to publish a fix or mitigation as soon as practical.
 
 In scope:
 - The HARDAX engine (`hardax/__init__.py`)
-- JSON check definitions in `commands/`
+- TOML check definitions in `commands/`
 - The HTML/CSV/JSON report generation
 - Command injection, path traversal, or credential-handling issues
 

@@ -20,6 +20,7 @@ import csv
 import html
 import json
 import os
+import tomllib
 import re
 import shlex
 import shutil
@@ -1550,9 +1551,19 @@ def collectDeviceInfo(device: Device) -> Dict[str, str]:
 #  JSON CHECK LOADING & VALIDATION
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+#: Check-bundle extensions the loader understands. TOML is the shipped format;
+#: JSON is still read so that an external --json-dir written for an older
+#: release keeps working.
+CHECK_FILE_EXTENSIONS = (".toml", ".json")
+
+
 def _loadChecksFromFile(path: str) -> List[Dict[str, Any]]:
-    with open(path, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    if path.lower().endswith(".toml"):
+        with open(path, "rb") as fb:
+            data: Any = tomllib.load(fb)
+    else:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
     if isinstance(data, list):
         checks = data
     elif isinstance(data, dict) and isinstance(data.get("checks"), list):
@@ -1590,7 +1601,7 @@ def loadChecks(jsonPath: Optional[str], jsonDir: Optional[str]) -> List[Dict[str
             print(f"ERROR: JSON directory not found: {jsonDir}", file=sys.stderr)
             sys.exit(1)
         for fname in sorted(os.listdir(jsonDir)):
-            if not fname.lower().endswith(".json"):
+            if not fname.lower().endswith(CHECK_FILE_EXTENSIONS):
                 continue
             fpath = os.path.join(jsonDir, fname)
             try:
@@ -3331,8 +3342,8 @@ Examples:
     )
     ap.add_argument("--version", action="version", version=f"HARDAX v{__version__}")
     ap.add_argument("--mode", choices=["adb", "ssh", "uart"], default="adb", help="Connection mode (default: adb)")
-    ap.add_argument("--json", help="Path to a single commands JSON file")
-    ap.add_argument("--json-dir", help="Folder containing *.json check files to merge")
+    ap.add_argument("--json", help="Path to a single check bundle (.toml or .json)")
+    ap.add_argument("--json-dir", help="Folder of check bundles (*.toml, *.json) to merge")
     ap.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL", ""), help="ADB device serial")
     ap.add_argument("--host", help="SSH hostname/IP")
     ap.add_argument("--port", type=int, default=22, help="SSH port (or overridden by UART)")

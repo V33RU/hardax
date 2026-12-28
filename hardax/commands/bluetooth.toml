@@ -1,0 +1,1130 @@
+# bluetooth - 83 checks
+# Values are byte-identical to the JSON bundle this replaced.
+# Multi-line literal strings ('''...''') hold shell and regex verbatim:
+# no escaping, and what you read is what runs on the device.
+
+[[checks]]
+id = "BT-001"
+category = "BLUETOOTH"
+label = "BLE privacy keywords (heuristic)"
+command = "dumpsys bluetooth_manager | grep -iE 'privacy|random|resolvable|rpa'"
+safe_pattern = "(privacy|random|resolvable|rpa)"
+level = "medium"
+description = "BLE privacy features reduce tracking."
+remediation = "Enable BLE privacy in developer options or verify via: dumpsys bluetooth_manager | grep -i privacy."
+empty_is_safe = true
+requires_manual_review = true
+nist_sp_800_121_rev2 = "§6.2"
+why = "BLE privacy features reduce tracking."
+risk_if_fail = "If absent, privacy may still be enabled but not shown; treat as unknown."
+tags = ["privacy", "ble"]
+control_area = "BLE privacy / MAC randomization"
+expected_secure_state = "Evidence of privacy addressing"
+severity = "MEDIUM"
+
+[[checks]]
+id = "BT-003"
+category = "BLUETOOTH"
+label = "Adapter address exposure via settings (should be restricted)"
+command = "settings get secure bluetooth_address"
+safe_pattern = "^(null|)$"
+level = "medium"
+description = "Restricting access to the adapter address reduces app-level fingerprinting."
+remediation = "Clear the stored address: settings delete secure bluetooth_address. Restrict app access to BT address via permissions."
+empty_is_safe = true
+requires_manual_review = true
+nist_sp_800_121_rev2 = "§6.2"
+why = "Restricting access to the adapter address reduces app-level fingerprinting."
+risk_if_fail = "If a stable address is exposed, it can be used to correlate the device across contexts."
+tags = ["privacy"]
+control_area = "BLE privacy / MAC randomization"
+expected_secure_state = "null/empty preferred"
+severity = "MEDIUM"
+
+[[checks]]
+id = "BT-004"
+category = "BLUETOOTH"
+label = "cmd bluetooth_manager dump (inventory)"
+command = "cmd bluetooth_manager dump 2>/dev/null | head -n 120"
+safe_pattern = "Bluetooth|enabled|state"
+level = "low"
+description = "cmd bluetooth_manager may expose structured state useful for auditing."
+remediation = "Review output manually. If unexpected state is found, disable Bluetooth: settings put global bluetooth_on 0."
+empty_is_safe = true
+requires_manual_review = true
+nist_sp_800_121_rev2 = "§3.1"
+why = "cmd bluetooth_manager may expose structured state useful for auditing."
+risk_if_fail = "If unavailable, rely on settings/dumpsys checks."
+tags = ["inventory"]
+control_area = "BT enabled state and auto-enable"
+expected_secure_state = "Inventory"
+severity = "LOW"
+
+[[checks]]
+id = "BT-006"
+category = "BLUETOOTH"
+label = "BLE scan always available"
+command = "settings get global ble_scan_always_enabled"
+safe_pattern = "^(0|null)$"
+level = "high"
+description = "Always-available BLE scanning can undermine user expectations and privacy."
+remediation = "Disable always-on BLE scanning: settings put global ble_scan_always_enabled 0."
+empty_is_safe = true
+nist_sp_800_121_rev2 = "§5.3"
+why = "Always-available BLE scanning can undermine user expectations and privacy."
+risk_if_fail = "If enabled, passive BLE collection/tracking can occur even when the user thinks BT is off."
+tags = ["privacy", "ble"]
+control_area = "BT enabled state and auto-enable"
+expected_secure_state = "0 or null (disabled)"
+severity = "HIGH"
+
+[[checks]]
+id = "BT-007"
+category = "BLUETOOTH"
+label = "Bluetooth toggle state"
+command = "settings get global bluetooth_on"
+safe_pattern = "^0$"
+level = "high"
+description = "Minimize radio exposure by keeping Bluetooth disabled when not needed."
+remediation = "Disable Bluetooth when not in use: settings put global bluetooth_on 0."
+empty_is_safe = false
+nist_sp_800_121_rev2 = "§3.1"
+why = "Minimize radio exposure by keeping Bluetooth disabled when not needed."
+risk_if_fail = "If Bluetooth is ON continuously, the device is always reachable over a proximity channel."
+tags = ["state"]
+control_area = "BT enabled state and auto-enable"
+expected_secure_state = "0 (OFF) when not actively used"
+severity = "HIGH"
+
+[[checks]]
+id = "BT-009"
+category = "BLUETOOTH"
+label = "Global Bluetooth-related settings inventory"
+command = "settings list global | grep -i bluetooth"
+safe_pattern = "bluetooth"
+level = "low"
+description = "Inventorying settings keys helps detect OEM knobs that override UI expectations."
+remediation = "Review each listed key manually. Remove or reset unexpected keys via: settings delete global <key_name>."
+empty_is_safe = false
+requires_manual_review = true
+nist_sp_800_121_rev2 = "§3.1"
+why = "Inventorying settings keys helps detect OEM knobs that override UI expectations."
+risk_if_fail = "Hidden keys may keep BT discoverable, scanning, or logging enabled."
+tags = ["inventory"]
+control_area = "BT enabled state and auto-enable"
+expected_secure_state = "Inventory (manual review)"
+severity = "LOW"
+
+[[checks]]
+id = "BT-010"
+category = "BLUETOOTH"
+label = "Secure Bluetooth-related settings inventory"
+command = "settings list secure | grep -i bluetooth"
+safe_pattern = "bluetooth"
+level = "low"
+description = "Secure settings commonly store HCI snoop and adapter identity keys."
+remediation = "Review each listed key manually. Disable HCI snoop if found: settings put secure bluetooth_hci_log 0."
+empty_is_safe = false
+requires_manual_review = true
+nist_sp_800_121_rev2 = "§3.1"
+why = "Secure settings commonly store HCI snoop and adapter identity keys."
+risk_if_fail = "Mis-set secure keys can enable sensitive logging."
+tags = ["inventory"]
+control_area = "BT enabled state and auto-enable"
+expected_secure_state = "Inventory (manual review)"
+severity = "LOW"
+
+[[checks]]
+id = "BT-011"
+category = "BLUETOOTH"
+label = "Third-party Bluetooth packages (non-system)"
+command = "pm list packages -3 | grep -i bluetooth"
+safe_pattern = "^$"
+level = "medium"
+description = "Third-party BT apps can increase attack surface."
+remediation = "Uninstall suspicious third-party BT apps: pm uninstall <package_name>."
+empty_is_safe = true
+requires_manual_review = true
+nist_sp_800_121_rev2 = "§3.2"
+why = "Third-party BT apps can increase attack surface."
+risk_if_fail = "Overprivileged or malicious BT-related apps can abuse the BT subsystem."
+tags = ["packages"]
+control_area = "BT stack integrity (packages)"
+expected_secure_state = "Prefer none (empty)"
+severity = "MEDIUM"
+
+[[checks]]
+id = "BT-012"
+category = "BLUETOOTH"
+label = "Disabled Bluetooth packages present"
+command = "pm list packages -d | grep -i bluetooth"
+safe_pattern = "^$"
+level = "low"
+description = "Unexpectedly disabled BT packages can indicate tampering or broken policy."
+remediation = "Re-enable or uninstall disabled BT packages: pm enable <package_name> or pm uninstall <package_name>."
+empty_is_safe = true
+requires_manual_review = true
+nist_sp_800_121_rev2 = "§3.2"
+why = "Unexpectedly disabled BT packages can indicate tampering or broken policy."
+risk_if_fail = "If core components are disabled, device may behave unpredictably or rely on vendor replacements."
+tags = ["packages"]
+control_area = "BT stack integrity (packages)"
+expected_secure_state = "Prefer none (empty)"
+severity = "LOW"
+
+[[checks]]
+id = "BT-013"
+category = "BLUETOOTH"
+label = "List Bluetooth-related packages"
+command = "pm list packages | grep -i bluetooth"
+safe_pattern = "bluetooth"
+level = "medium"
+description = "Inventory of BT packages helps detect overlays/replacements."
+remediation = "Review listed packages. Remove unexpected BT packages: pm uninstall <package_name>."
+empty_is_safe = false
+requires_manual_review = true
+nist_sp_800_121_rev2 = "§3.2"
+why = "Inventory of BT packages helps detect overlays/replacements."
+risk_if_fail = "Unexpected packages may add attack surface or intercept BT operations."
+tags = ["packages", "inventory"]
+control_area = "BT stack integrity (packages)"
+expected_secure_state = "Only expected system BT packages"
+severity = "MEDIUM"
+
+[[checks]]
+id = "BT-014"
+category = "BLUETOOTH"
+label = "Path of core BT package (com.android.bluetooth)"
+command = "pm path com.android.bluetooth"
+safe_pattern = "^package:/"
+level = "low"
+description = "Validating the install path helps ensure the BT stack is system-managed."
+remediation = "Verify path starts with /system/. If non-system, investigate tampering and restore from factory image."
+empty_is_safe = false
+requires_manual_review = true
+nist_sp_800_121_rev2 = "§3.2"
+why = "Validating the install path helps ensure the BT stack is system-managed."
+risk_if_fail = "If path is absent or non-system, it may indicate replacement/tampering."
+tags = ["packages", "integrity"]
+control_area = "BT stack integrity (packages)"
+expected_secure_state = "Must resolve to a system path"
+severity = "LOW"
+
+[[checks]]
+id = "BT-015"
+category = "BLUETOOTH"
+label = "Bluetooth library name"
+command = "getprop ro.bluetooth.library_name"
+safe_pattern = ".*"
+level = "low"
+description = "Library identifier helps correlate OEM components."
+remediation = "Record the library name for inventory. Cross-reference with known OEM components for supply-chain review."
+empty_is_safe = true
+requires_manual_review = true
+nist_sp_800_121_rev2 = "§3.2"
+why = "Library identifier helps correlate OEM components."
+risk_if_fail = "Unexpected values may require supply-chain review."
+tags = ["inventory"]
+control_area = "BT-related system properties"
+expected_secure_state = "Record value"
+severity = "LOW"
+
+[[checks]]
+id = "BT-018"
+category = "BLUETOOTH"
+label = "Android version (inventory)"
+command = "getprop ro.build.version.release"
+safe_pattern = '''^\\d+'''
+level = "low"
+description = "OS version influences which Bluetooth security features exist."
+remediation = "Update to the latest Android version via system settings to get modern BT hardening features."
+empty_is_safe = false
+requires_manual_review = true
+nist_sp_800_121_rev2 = "§2"
+why = "OS version influences which Bluetooth security features exist."
+risk_if_fail = "Older OS versions may lack modern Bluetooth hardening."
+tags = ["inventory"]
+control_area = "BT-related system properties"
+expected_secure_state = "Record value"
+severity = "LOW"
+
+[[checks]]
+id = "BT-020"
+category = "BLUETOOTH"
+label = "Bluetooth-related properties snapshot"
+command = '''getprop | grep -iE 'bluetooth|\.bt\.|persist\.bt''''
+safe_pattern = '''bluetooth|\\.bt\\.|persist\\.bt'''
+level = "low"
+description = "Property inventory can reveal debug/logging/test toggles."
+remediation = '''Review properties for debug/test toggles. Remove unsafe ones: setprop <property_name> "" (requires root).'''
+empty_is_safe = false
+requires_manual_review = true
+nist_sp_800_121_rev2 = "§3.2"
+why = "Property inventory can reveal debug/logging/test toggles."
+risk_if_fail = "Mis-set properties can silently reduce security."
+tags = ["inventory"]
+control_area = "BT-related system properties"
+expected_secure_state = "Inventory"
+severity = "LOW"
+
+[[checks]]
+id = "BT-025"
+category = "BLUETOOTH"
+label = "Adapter scan mode"
+command = "dumpsys bluetooth_manager 2>/dev/null | grep -oE 'SCAN_MODE_[A-Z_]+' | sort -u | head -3"
+safe_pattern = "^SCAN_MODE_(CONNECTABLE|NONE)$"
+level = "critical"
+description = "Extracts the adapter scan mode constants from the Bluetooth manager dump. The earlier version grepped case-insensitively for the phrase 'scan mode', which on a Samsung device matches the line 'Scan mode counter (Opp/LowPower/Balanced/LowLatency/AmbientDiscovery)', a statistics counter rather than the adapter mode. That text never contains SCAN_MODE_CONNECTABLE, so the check reported a critical finding on every such device. The pattern is anchored: SCAN_MODE_CONNECTABLE_DISCOVERABLE contains SCAN_MODE_CONNECTABLE as a prefix, so an unanchored pattern passed a discoverable adapter, which is the exact condition the check exists to catch."
+remediation = "Set scan mode to non-discoverable. Avoid CONNECTABLE_DISCOVERABLE outside active pairing windows."
+empty_is_safe = true
+nist_sp_800_121_rev2 = "§3.4"
+why = "Discoverability should be OFF by default and used only briefly for pairing."
+risk_if_fail = "If CONNECTABLE_DISCOVERABLE, attackers can easily find and target the device."
+tags = ["discoverability"]
+control_area = "Discoverability mode"
+expected_secure_state = "SCAN_MODE_CONNECTABLE or SCAN_MODE_NONE"
+severity = "CRITICAL"
+
+[[checks]]
+id = "BT-026"
+category = "BLUETOOTH"
+label = "Discoverable timeout (if reported)"
+command = "dumpsys bluetooth_manager | grep -iE 'discoverable.*timeout|timeout.*discoverable'"
+safe_pattern = "(120|300|600|3600)"
+level = "medium"
+description = "Timeout limits exposure window while discoverable."
+remediation = "Set a short discoverable timeout (120s or less) in Bluetooth settings or via OEM configuration."
+empty_is_safe = true
+requires_manual_review = true
+nist_sp_800_121_rev2 = "§3.4"
+why = "Timeout limits exposure window while discoverable."
+risk_if_fail = "Long/indefinite discoverability increases enumeration and tracking risk."
+notes = "Field varies by Android/OEM; if absent, rely on BT-010."
+tags = ["discoverability"]
+control_area = "Discoverability mode"
+expected_secure_state = "Time-limited discoverability"
+severity = "MEDIUM"
+
+[[checks]]
+id = "BT-027"
+category = "BLUETOOTH"
+label = "Discoverability settings keys (OEM-dependent inventory)"
+command = "settings list global | grep -iE 'discover|scan_mode|visibility'"
+safe_pattern = "(discover|scan_mode|visibility)"
+level = "low"
+description = "Some OEMs expose discoverability toggles via global settings keys."
+remediation = "Review listed keys. Set discoverability to off: settings put global <discover_key> 0."
+empty_is_safe = true
+requires_manual_review = true
+nist_sp_800_121_rev2 = "§3.4"
+why = "Some OEMs expose discoverability toggles via global settings keys."
+risk_if_fail = "If present and set incorrectly, device may remain discoverable."
+tags = ["inventory", "discoverability"]
+control_area = "Discoverability mode"
+expected_secure_state = "Inventory (manual review)"
+severity = "LOW"
+
+[[checks]]
+id = "BT-030"
+category = "BLUETOOTH"
+label = "Encryption key length (KNOB risk heuristic)"
+command = "dumpsys bluetooth_manager | grep -iE 'key length|enc.*key|encryption key'"
+safe_pattern = "(16|128)"
+level = "high"
+description = "Key length negotiation should not be downgraded."
+remediation = "Ensure patch level addresses CVE-2019-9506 (KNOB). Update device firmware to enforce 128-bit key length."
+empty_is_safe = true
+requires_manual_review = true
+nist_sp_800_121_rev2 = "§4.4"
+why = "Key length negotiation should not be downgraded."
+risk_if_fail = "Weak key lengths can enable brute-force decryption (e.g., KNOB-style entropy reduction on vulnerable stacks)."
+notes = "If key length isn't printed, validate via patch level and SC enforcement."
+control_area = "Encryption enforcement"
+expected_secure_state = "Key length should indicate 16 octets / 128-bit when reported"
+severity = "HIGH"
+
+[[checks]]
+id = "BT-032"
+category = "BLUETOOTH"
+label = "Profile keywords present: HFP/HSP (Handsfree)"
+command = "dumpsys bluetooth_manager | grep -iE 'hfp|hsp|handsfree|headset'"
+safe_pattern = "^$"
+level = "medium"
+description = "Disabling unused profiles reduces attack surface."
+remediation = "Disable HFP/HSP if not needed. Remove profile via Bluetooth app settings or disable in developer options."
+empty_is_safe = true
+requires_manual_review = true
+nist_sp_800_121_rev2 = "§3.3"
+why = "Disabling unused profiles reduces attack surface."
+risk_if_fail = "Extra profiles can expose sensitive data/services to paired devices."
+notes = "If output is non-empty, confirm whether profile is enabled/connected and whether it is required."
+tags = ["profiles"]
+control_area = "Exposed Bluetooth profiles"
+expected_secure_state = "Unused profiles should be disabled; if present, must be justified"
+severity = "MEDIUM"
+
+[[checks]]
+id = "BT-039"
+category = "BLUETOOTH"
+label = "dumpsys snoop indicators"
+command = "dumpsys bluetooth_manager | grep -iE 'snoop|btsnoop'"
+safe_pattern = "(DISABLED|disabled|false)"
+level = "medium"
+description = "Some builds include runtime snoop mode info in dumpsys."
+remediation = "Disable snoop logging: settings put secure bluetooth_hci_log 0. Delete existing snoop files."
+empty_is_safe = true
+requires_manual_review = true
+nist_sp_800_121_rev2 = "§4.5"
+why = "Some builds include runtime snoop mode info in dumpsys."
+risk_if_fail = "If enabled, debugging capture may expose sensitive artifacts."
+tags = ["logging"]
+control_area = "HCI snoop logging"
+expected_secure_state = "Disabled"
+severity = "MEDIUM"
+
+[[checks]]
+id = "BT-040"
+category = "BLUETOOTH"
+label = "Snoop-related properties snapshot"
+command = "getprop | grep -iE 'btsnoop|snoop'"
+safe_pattern = "^$"
+level = "medium"
+description = "OEMs sometimes control logging via properties."
+remediation = "Remove snoop-related properties: setprop persist.bluetooth.btsnoopenable false (requires root)."
+empty_is_safe = true
+requires_manual_review = true
+nist_sp_800_121_rev2 = "§4.5"
+why = "OEMs sometimes control logging via properties."
+risk_if_fail = "Forced-on logging can persist across reboots."
+tags = ["logging", "inventory"]
+control_area = "HCI snoop logging"
+expected_secure_state = "Prefer no persistent snoop properties"
+severity = "MEDIUM"
+
+[[checks]]
+id = "BT-041"
+category = "BLUETOOTH"
+label = "Secure setting bluetooth_hci_log"
+command = "settings get secure bluetooth_hci_log"
+safe_pattern = "^(0|null)$"
+level = "high"
+description = "HCI snoop logging is a debug feature and should be disabled outside troubleshooting."
+remediation = "Disable HCI snoop logging: settings put secure bluetooth_hci_log 0."
+empty_is_safe = true
+nist_sp_800_121_rev2 = "§4.5"
+why = "HCI snoop logging is a debug feature and should be disabled outside troubleshooting."
+risk_if_fail = "If enabled, sensitive Bluetooth traffic/metadata may be written and later exfiltrated."
+tags = ["logging"]
+control_area = "HCI snoop logging"
+expected_secure_state = "0 or null (disabled)"
+severity = "HIGH"
+
+[[checks]]
+id = "BT-045"
+category = "BLUETOOTH"
+label = "Just Works usage indicators"
+command = "dumpsys bluetooth_manager | grep -i 'Just Works'"
+safe_pattern = "^$"
+level = "high"
+description = "Just Works provides no MITM protection."
+remediation = "Avoid Just Works pairing. Use Numeric Comparison or Passkey Entry for MITM-resistant association."
+empty_is_safe = true
+nist_sp_800_121_rev2 = "§4.3"
+why = "Just Works provides no MITM protection."
+risk_if_fail = "If used, an active attacker can MITM the pairing/association."
+tags = ["pairing", "mitm"]
+control_area = "Security mode and SSP"
+expected_secure_state = "Not used (empty output)"
+severity = "HIGH"
+
+[[checks]]
+id = "BT-046"
+category = "BLUETOOTH"
+label = "Secure Connections (SC) indicators"
+command = "dumpsys bluetooth_manager | grep -iE 'secure connections|(^|[^[:alnum:]_])sc([^[:alnum:]_]|$)'"
+safe_pattern = "(Secure Connections|secure connections|SC)"
+level = "critical"
+description = "Secure Connections strengthens pairing/key agreement."
+remediation = "Enable Secure Connections on the device. Update firmware if SC is not supported by the current stack."
+empty_is_safe = true
+requires_manual_review = true
+nist_sp_800_121_rev2 = "§4.2"
+why = "Secure Connections strengthens pairing/key agreement."
+risk_if_fail = "If SC is absent/disabled, device may accept legacy association and weaker keying."
+notes = "Heuristic keyword search."
+tags = ["pairing"]
+control_area = "Security mode and SSP"
+expected_secure_state = "SC used where supported"
+severity = "CRITICAL"
+
+[[checks]]
+id = "BT-048"
+category = "BLUETOOTH"
+label = "SELinux Bluetooth Domain Policy"
+command = '''C=$( (ps -A -Z 2>/dev/null || /system/bin/ps -A -Z) | grep -m1 -iE 'com\.android\.bluetooth|bluetooth' | awk '{print $1}'); [ -z "$C" ] && echo BLUETOOTH_NOT_RUNNING || echo "$C"'''
+safe_pattern = "bluetooth|BLUETOOTH_NOT_RUNNING"
+level = "high"
+description = "Reports the SELinux context of the running Bluetooth process. The earlier version ran 'ls -Z /system/bin/bluetooth*', a path that has not existed since Bluetooth became an APK rather than a native daemon, so the ls failed on every modern device and the check reported PERMISSIVE universally. Now reads the context of the live process, and reports BLUETOOTH_NOT_RUNNING when the stack is not up rather than failing."
+remediation = "Verify BT binary SELinux label: ls -Z /system/bin/bluetooth*. Re-label or restore from factory if wrong."
+nist_800_53 = "AC-3, SC-3"
+nist_800_121 = "§3.2"
+
+[[checks]]
+id = "BT-049"
+category = "BLUETOOTH"
+label = "Bluetooth Daemon Hardening"
+command = '''P=$( (ps -A -o cmd 2>/dev/null || /system/bin/ps -A -o cmd 2>/dev/null) ); if [ -z "$P" ]; then echo "UNMEASURED no process listing available"; elif printf '%s\n' "$P" | grep -E 'bluetoothd|bluetooth' | grep -q -- '-n'; then echo HARDENED; else echo CHECK_REQUIRED; fi'''
+safe_pattern = "HARDENED"
+level = "medium"
+description = "The Bluetooth daemon should run with the '-n' flag (no‑privilege mode) to prevent loading unnecessary plugins."
+remediation = "Configure bluetoothd to run with -n flag. Edit init scripts or verify daemon configuration."
+nist_800_53 = "CM-6, SC-3"
+nist_800_121 = "§3.2"
+
+[[checks]]
+id = "BT-051"
+category = "BLUETOOTH"
+label = "Airplane Mode Enforces BT Off"
+command = '''APM=$(settings get global airplane_mode_on 2>/dev/null); BT=$(settings get global bluetooth_on 2>/dev/null); if [ -z "$APM$BT" ]; then echo "UNMEASURED settings get returned nothing"; else echo "AirplaneMode=${APM:-unset} BT=${BT:-unset}"; fi'''
+safe_pattern = "^AirplaneMode=0|^AirplaneMode=1 BT=0$"
+level = "medium"
+description = "When airplane mode is on, Bluetooth must also be off to prevent RF emissions in restricted environments."
+remediation = "Ensure airplane mode disables BT: settings put global bluetooth_on 0 when airplane_mode_on is 1."
+nist_800_53 = "AC-18(3), CM-7"
+nist_800_121 = "§3.1"
+
+[[checks]]
+id = "BT-052"
+category = "BLUETOOTH"
+label = "BLE MAC Randomization Status"
+command = '''V=$(settings get global bluetooth_address_rotation_enabled 2>/dev/null); case "$V" in 1) echo Enabled;; 0) echo Disabled;; null) echo NotSupported;; "") echo "UNMEASURED settings get returned nothing";; *) echo "UNMEASURED unexpected value";; esac'''
+safe_pattern = "^Enabled$"
+level = "high"
+description = "BLE MAC randomization must be enabled to prevent persistent device tracking."
+remediation = "Enable BLE MAC randomization: settings put global bluetooth_address_rotation_enabled 1."
+nist_800_53 = "SC-8(1), SI-12"
+nist_800_121 = "§6.2"
+
+[[checks]]
+id = "BT-054"
+category = "BLUETOOTH"
+label = "Bluetooth Stack (Not Bluedroid)"
+command = "[ $(getprop ro.bluetooth.stack 2>/dev/null | grep -i bluedroid | wc -l) -gt 0 ] && echo VULNERABLE || echo SAFE"
+safe_pattern = "SAFE"
+level = "high"
+description = "The Bluetooth stack should not be Bluedroid (vulnerable to BlueBorne). Fluoride is the modern, hardened replacement."
+remediation = "Upgrade to a ROM or firmware using the Fluoride stack instead of Bluedroid."
+nist_800_53 = "SI-2, CM-6"
+nist_800_121 = "§3.2"
+
+[[checks]]
+id = "BT-055"
+category = "BLUETOOTH"
+label = "Active Connection Encryption"
+command = '''D=$(dumpsys bluetooth_manager 2>/dev/null); case "$D" in ""|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*|*"Found 0 services"*) echo "UNMEASURED dumpsys bluetooth_manager did not answer";; *) A=$(printf '%s\n' "$D" | grep -A 5 'Active Devices:' | grep 'Encrypted' | awk '{print $2}'); if [ -z "$A" ]; then echo "NO_ACTIVE_CONNECTIONS"; elif printf '%s\n' "$A" | grep -q 'false'; then echo FAIL; else echo PASS; fi;; esac'''
+safe_pattern = "^(PASS|NO_ACTIVE_CONNECTIONS)$"
+level = "high"
+description = "All active Bluetooth connections must be encrypted (NIST SC-13)."
+remediation = "Ensure all active connections are encrypted. Unpair and re-pair any device showing unencrypted links."
+
+[[checks]]
+id = "BT-056"
+category = "BLUETOOTH"
+label = "Secure Simple Pairing (SSP) Enabled"
+command = '''D=$(dumpsys bluetooth_manager 2>/dev/null); if [ -z "$D" ]; then echo UNMEASURED; elif printf '%s\n' "$D" | grep -qi 'Secure Simple Pairing.*Enabled'; then echo Enabled; else echo Disabled; fi'''
+safe_pattern = "^Enabled$"
+level = "critical"
+description = "SSP must be enabled; otherwise legacy pairing is vulnerable to PIN brute‑force and KNOB downgrade attacks."
+remediation = "Enable SSP via firmware update or ROM upgrade. Verify: dumpsys bluetooth_manager | grep -i 'Secure Simple Pairing'."
+nist_800_53 = "IA-2, SC-13"
+nist_800_121 = "§4.3"
+
+[[checks]]
+id = "BT-058"
+category = "BLUETOOTH"
+label = "Paired Devices Count"
+command = '''D=$(dumpsys bluetooth_manager 2>/dev/null); case "$D" in ""|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*|*"does not exist"*|*"Found 0 services"*) echo "UNMEASURED dumpsys bluetooth_manager did not answer";; *) printf '%s\n' "$D" | grep 'Bonded devices:' -A 10 | grep 'Device:' | wc -l;; esac'''
+safe_pattern = "^0$"
+level = "warning"
+description = "Review all paired devices (AC-3)"
+remediation = "Remove all unnecessary paired devices via Settings > Bluetooth > Forget device."
+
+[[checks]]
+id = "BT-059"
+category = "BLUETOOTH"
+label = "Bluetooth Encryption"
+command = "dumpsys bluetooth_manager | grep 'Encryption:'"
+safe_pattern = "Encryption:.*Enabled"
+level = "warning"
+description = "Bluetooth encryption must be enabled (SC-13)"
+remediation = "Ensure encryption is enabled for all BT connections. Re-pair devices if encryption is reported as disabled."
+
+[[checks]]
+id = "BT-061"
+category = "BLUETOOTH"
+label = "Secure Pairing Mode"
+command = "dumpsys bluetooth_manager | grep 'Pairing mode:'"
+safe_pattern = "Pairing mode:.*Secure"
+level = "warning"
+description = "Only secure pairing modes should be allowed (NIST IA-2)"
+remediation = "Set pairing mode to Secure only. Avoid legacy PIN pairing via firmware/ROM configuration."
+
+[[checks]]
+id = "BT-062"
+category = "BLUETOOTH"
+label = "Unnecessary Profiles"
+command = "dumpsys bluetooth_manager | grep 'Profile:' | grep -vE 'A2DP|HFP|HSP'"
+safe_pattern = "^$"
+level = "warning"
+description = "Disable unused profiles (CM-7)"
+remediation = "Disable unnecessary profiles via Settings > Connected devices or pm disable relevant BT service components."
+empty_is_safe = true
+
+[[checks]]
+id = "BT-064"
+category = "BLUETOOTH"
+label = "Bonded/Paired Device Audit"
+command = "dumpsys bluetooth_manager | grep -A 20 'Bonded devices:'"
+safe_pattern = "."
+level = "info"
+description = "Manually review bonded devices. Any unknown MAC indicates unauthorized pairing or a silent backdoor."
+remediation = "Review all bonded MACs. Remove any unknown device via Settings > Bluetooth > Forget device."
+nist_800_53 = "AC-3, AC-17, CM-8"
+nist_800_121 = "§5.2"
+
+[[checks]]
+id = "BT-065"
+category = "BLUETOOTH"
+label = "Legacy Bluetooth Profiles"
+command = "dumpsys bluetooth_manager | grep -E 'OBEX|PAN|SAP'"
+safe_pattern = "^$"
+level = "warning"
+description = "Legacy profiles can expose device to known CVEs - disable if not needed."
+remediation = "Disable legacy profiles (OBEX, PAN, SAP) via BT settings or: setprop bluetooth.opp false (requires root)."
+empty_is_safe = true
+
+[[checks]]
+id = "BT-066"
+category = "BLUETOOTH"
+label = "Authentication Required"
+command = "dumpsys bluetooth_manager | grep -i 'Authentication:'"
+safe_pattern = "Authentication:.*Required"
+level = "high"
+description = "Authentication must be required for pairing to prevent BIAS attacks (CVE-2020-10135)."
+remediation = "Ensure authentication is required. Update firmware to enforce mandatory authentication on pairing."
+nist_800_53 = "IA-2, IA-3"
+nist_800_121 = "§4.3"
+
+[[checks]]
+id = "BT-067"
+category = "BLUETOOTH"
+label = "Bluetooth Debugging Interface"
+command = "dumpsys bluetooth_manager | grep -i 'Debug.*true'"
+safe_pattern = "^$"
+level = "warning"
+description = "Bluetooth debugging interfaces must be disabled in production (CM-6)"
+remediation = "Disable BT debugging: setprop persist.bluetooth.debug false. Verify no debug flags remain."
+empty_is_safe = true
+
+[[checks]]
+id = "BT-069"
+category = "BLUETOOTH"
+label = "Link Key Strength (128-bit)"
+command = "dumpsys bluetooth_manager | grep -i -E 'Key Length|key.*len|enc.*key'"
+safe_pattern = ".*128.*|.*16 octets.*"
+level = "high"
+description = "Link encryption keys must be at least 128 bits; shorter keys are vulnerable to the KNOB attack."
+remediation = "Ensure 128-bit link keys. Apply security patches addressing CVE-2019-9506 (KNOB attack)."
+nist_800_53 = "SC-13, IA-5"
+nist_800_121 = "§4.4"
+
+[[checks]]
+id = "BT-070"
+category = "BLUETOOTH"
+label = "LE Security Mode"
+command = "dumpsys bluetooth_manager | grep -i 'LE Security Mode'"
+safe_pattern = ".*LE Security Mode: [2-4].*"
+level = "high"
+description = "LE Security Mode must be 2, 3, or 4; Mode 1 or absence enables the BLESA attack (CVE-2020-9770)."
+remediation = "Set LE Security Mode to 2 or higher. Update firmware if only Mode 1 is available."
+nist_800_53 = "SC-8, SC-13"
+nist_800_121 = "§6.3"
+
+[[checks]]
+id = "BT-071"
+category = "BLUETOOTH"
+label = "Exposed Profile: HID (Input Device)"
+command = '''D=$(dumpsys bluetooth_manager 2>/dev/null); case "$D" in ""|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*) echo "UNMEASURED dumpsys bluetooth_manager did not answer; see the HID role property checks";; *) printf '%s\n' "$D" | grep -i -E 'hid|HidService|InputDevice';; esac'''
+safe_pattern = "^$|.*null.*|.*Disconnected.*"
+level = "critical"
+description = "HID should not be connected; otherwise keystroke injection and BlueBorne RCE (CVE-2017-0785) are possible."
+remediation = "Disable HID profile when no BT input devices are in use. Disconnect active HID sessions immediately."
+nist_800_53 = "CM-7, SI-3, AC-3"
+nist_800_121 = "§3.3"
+
+[[checks]]
+id = "BT-072"
+category = "BLUETOOTH"
+label = "I/O Capability (Not NoInputNoOutput)"
+command = "dumpsys bluetooth_manager | grep -i -E 'io.*cap|ioCap|ioCapability'"
+safe_pattern = "."
+level = "info"
+description = "I/O capability should allow MITM protection (e.g., DisplayYesNo). NoInputNoOutput forces JustWorks and is insecure."
+remediation = "Set I/O capability to DisplayYesNo. Avoid NoInputNoOutput to prevent Just Works fallback."
+nist_800_53 = "IA-2"
+nist_800_121 = "§4.3"
+
+[[checks]]
+id = "BT-073"
+category = "BLUETOOTH"
+label = "Exposed Profile: MAP (Message Access)"
+command = "dumpsys bluetooth_manager | grep -i -E 'map|BluetoothMapService|MessageAccess'"
+safe_pattern = "^$|.*mState: 0.*"
+level = "high"
+description = "MAP should be disconnected (mState: 0); otherwise SMS and 2FA codes are remotely readable."
+remediation = "Disable MAP profile: revoke message access for BT devices in Settings > Connected devices."
+nist_800_53 = "CM-7, AC-3, SI-12"
+nist_800_121 = "§3.3"
+
+[[checks]]
+id = "BT-074"
+category = "BLUETOOTH"
+label = "Exposed Profile: OPP (File Transfer)"
+command = "dumpsys bluetooth_manager | grep -i -E 'opp|ObexPush'"
+safe_pattern = "^$|.*Disconnected.*"
+level = "high"
+description = "OPP should be disconnected or not present; otherwise unsolicited file pushes (CVE-2018-9426) are possible."
+remediation = "Disable OPP profile. Block object push via BT settings or: setprop bluetooth.opp false."
+nist_800_53 = "CM-7, AC-3"
+nist_800_121 = "§3.3"
+
+[[checks]]
+id = "BT-075"
+category = "BLUETOOTH"
+label = "Exposed Profile: PBAP (Phonebook)"
+command = "dumpsys bluetooth_manager | grep -i -E 'pbap|PhonebookAccess'"
+safe_pattern = "^$|.*Disconnected.*"
+level = "high"
+description = "PBAP should be disconnected; otherwise the full contacts database can be exfiltrated silently."
+remediation = "Disable PBAP: revoke phonebook access for BT devices in Settings > Connected devices."
+nist_800_53 = "CM-7, AC-3, MP-5"
+nist_800_121 = "§3.3"
+
+[[checks]]
+id = "BT-076"
+category = "BLUETOOTH"
+label = "Exposed Profile: SAP (SIM Access)"
+command = "dumpsys bluetooth_manager | grep -i -E 'sap|SapService|SimAccess'"
+safe_pattern = "^$|.*Disconnected.*"
+level = "critical"
+description = "SAP should be disconnected; otherwise a remote device can fully control the SIM card."
+remediation = "Disable SAP profile immediately: setprop bluetooth.sap false. Remove SIM access for all BT devices."
+nist_800_53 = "CM-7, AC-3, SC-8"
+nist_800_121 = "§3.3"
+
+[[checks]]
+id = "BT-077"
+category = "BLUETOOTH"
+label = "BLE UUID/Service Advertisement"
+command = "dumpsys bluetooth_manager | grep -iE 'advertis|uuid|service.*uuid'"
+safe_pattern = "^$"
+level = "medium"
+description = "No active BLE advertisements should be present; they leak device fingerprints even with MAC randomization."
+remediation = "Stop BLE advertisements when not needed. Review and disable advertising apps via BT developer options."
+nist_800_53 = "SC-8(1), CM-7"
+nist_800_121 = "§6.2"
+
+[[checks]]
+id = "BT-078"
+category = "BLUETOOTH"
+label = "Encryption on Active Connections"
+command = "dumpsys bluetooth_manager | grep -iE 'encrypt|isEncrypt'"
+safe_pattern = ".*isEncrypted=true.*|^$"
+level = "critical"
+description = "All active Bluetooth connections must be encrypted; otherwise raw HCI payload can be captured by passive radio sniffing."
+remediation = "Ensure all connections are encrypted. Disconnect and re-pair any device with unencrypted links."
+nist_800_53 = "SC-8, SC-13"
+nist_800_121 = "§4.4"
+
+[[checks]]
+id = "BT-079"
+category = "BLUETOOTH"
+label = "Exposed Profile: PAN (Network Access)"
+command = "dumpsys bluetooth_manager | grep -iE 'pan|PanService|mTetherOn'"
+safe_pattern = ".*mTetherOn: false.*"
+level = "high"
+description = "PAN tethering (mTetherOn) must be false to prevent unauthorized network access and traffic interception."
+remediation = "Disable PAN tethering: Settings > Network > Tethering > Bluetooth tethering off."
+nist_800_53 = "CM-7, SC-7, AC-3"
+nist_800_121 = "§3.3"
+
+[[checks]]
+id = "BT-080"
+category = "BLUETOOTH"
+label = "Bluetooth Stack Version"
+command = "dumpsys package com.android.bluetooth | grep versionName"
+safe_pattern = "."
+level = "info"
+description = "Check the Bluetooth stack version against the latest for your Android version; outdated versions may contain known CVEs."
+remediation = "Update the Bluetooth stack to the latest version via system update or security patch."
+nist_800_53 = "SI-2, CM-8"
+nist_800_121 = "§3.2"
+
+[[checks]]
+id = "BT-081"
+category = "BLUETOOTH"
+label = "Apps with BLUETOOTH_CONNECT Permission"
+command = '''D=$(dumpsys package 2>/dev/null); case "$D" in ""|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*|*"does not exist"*|*"Found 0 services"*) echo "UNMEASURED dumpsys package did not answer";; *) printf '%s\n' "$D" | grep -B5 'BLUETOOTH_CONNECT' | grep 'packageName' | sort -u | wc -l;; esac'''
+safe_pattern = "^[0-5]$"
+level = "medium"
+description = "Fewer than six apps should hold BLUETOOTH_CONNECT; over‑permissioned apps can expose MACs and connection states."
+remediation = "Revoke BLUETOOTH_CONNECT from unnecessary apps: pm revoke <package> android.permission.BLUETOOTH_CONNECT."
+nist_800_53 = "AC-3, AC-6, CM-7"
+nist_800_121 = "§3.2"
+
+[[checks]]
+id = "BT-083"
+category = "BLUETOOTH"
+label = "bluetooth.opp Property"
+command = '''S=$(getprop ro.build.version.sdk 2>/dev/null); V=$(getprop persist.bluetooth.profile.opp.enabled 2>/dev/null); [ -z "$V" ] && V=$(getprop bluetooth.profile.opp.enabled 2>/dev/null); [ -z "$V" ] && V=$(getprop bluetooth.opp 2>/dev/null); if [ -z "$V" ] && [ -z "$S" ]; then echo "UNMEASURED getprop unavailable"; elif [ -z "$V" ]; then echo "opp=not_set"; else echo "opp=$V"; fi'''
+safe_pattern = "^opp=(false|not_set)$"
+level = "high"
+description = "Object Push Profile accepts inbound file transfers. Historically the richest Bluetooth attack surface on Android and unnecessary on a fixed install."
+remediation = "Disable the profile in the product build: set persist.bluetooth.profile.opp.enabled=false, or remove it from the enabled profile list in the Bluetooth APEX config, then reboot."
+empty_is_safe = false
+
+[[checks]]
+id = "BT-084"
+category = "BLUETOOTH"
+label = "bluetooth.pan Property"
+command = '''S=$(getprop ro.build.version.sdk 2>/dev/null); V=$(getprop persist.bluetooth.profile.pan.nap.enabled 2>/dev/null); [ -z "$V" ] && V=$(getprop bluetooth.profile.pan.nap.enabled 2>/dev/null); [ -z "$V" ] && V=$(getprop bluetooth.pan 2>/dev/null); if [ -z "$V" ] && [ -z "$S" ]; then echo "UNMEASURED getprop unavailable"; elif [ -z "$V" ]; then echo "pan=not_set"; else echo "pan=$V"; fi'''
+safe_pattern = "^pan=(false|not_set)$"
+level = "critical"
+description = "PAN Network Access Point makes the device act as a network router for bonded peers, bridging Bluetooth range into the wired or wireless network behind it."
+remediation = "Disable the profile in the product build: set persist.bluetooth.profile.pan.nap.enabled=false, or remove it from the enabled profile list in the Bluetooth APEX config, then reboot."
+empty_is_safe = false
+
+[[checks]]
+id = "BT-085"
+category = "BLUETOOTH"
+label = "bluetooth.pbap Property"
+command = '''S=$(getprop ro.build.version.sdk 2>/dev/null); V=$(getprop persist.bluetooth.profile.pbap.server.enabled 2>/dev/null); [ -z "$V" ] && V=$(getprop bluetooth.profile.pbap.server.enabled 2>/dev/null); [ -z "$V" ] && V=$(getprop bluetooth.pbap 2>/dev/null); if [ -z "$V" ] && [ -z "$S" ]; then echo "UNMEASURED getprop unavailable"; elif [ -z "$V" ]; then echo "pbap=not_set"; else echo "pbap=$V"; fi'''
+safe_pattern = "^pbap=(false|not_set)$"
+level = "high"
+description = "Phonebook Access Profile exposes the contact database to any bonded device. On an unattended device this is a data-disclosure path."
+remediation = "Disable the profile in the product build: set persist.bluetooth.profile.pbap.server.enabled=false, or remove it from the enabled profile list in the Bluetooth APEX config, then reboot."
+empty_is_safe = false
+
+[[checks]]
+id = "BT-086"
+category = "BLUETOOTH"
+label = "bluetooth.sap Property"
+command = '''S=$(getprop ro.build.version.sdk 2>/dev/null); V=$(getprop persist.bluetooth.profile.sap.server.enabled 2>/dev/null); [ -z "$V" ] && V=$(getprop bluetooth.profile.sap.server.enabled 2>/dev/null); [ -z "$V" ] && V=$(getprop bluetooth.sap 2>/dev/null); if [ -z "$V" ] && [ -z "$S" ]; then echo "UNMEASURED getprop unavailable"; elif [ -z "$V" ]; then echo "sap=not_set"; else echo "sap=$V"; fi'''
+safe_pattern = "^sap=(false|not_set)$"
+level = "critical"
+description = "SIM Access Profile lets a paired device read the SIM directly, including IMSI and the ability to place calls on the subscriber identity. It has no purpose on a kiosk, panel or POS terminal and should be off."
+remediation = "Disable the profile in the product build: set persist.bluetooth.profile.sap.server.enabled=false, or remove it from the enabled profile list in the Bluetooth APEX config, then reboot."
+empty_is_safe = false
+
+[[checks]]
+id = "BT-102"
+category = "BLUETOOTH"
+label = "bluetooth.map Property"
+command = '''S=$(getprop ro.build.version.sdk 2>/dev/null); V=$(getprop persist.bluetooth.profile.map.server.enabled 2>/dev/null); [ -z "$V" ] && V=$(getprop bluetooth.profile.map.server.enabled 2>/dev/null); [ -z "$V" ] && V=$(getprop bluetooth.map 2>/dev/null); if [ -z "$V" ] && [ -z "$S" ]; then echo "UNMEASURED getprop unavailable"; elif [ -z "$V" ]; then echo "map=not_set"; else echo "map=$V"; fi'''
+safe_pattern = "^map=(false|not_set)$"
+level = "high"
+description = "Message Access Profile exposes SMS and messaging content to bonded devices. No check covered this namespace before."
+remediation = "Set persist.bluetooth.profile.map.server.enabled=false and reboot."
+empty_is_safe = false
+
+[[checks]]
+id = "BT-087"
+category = "BLUETOOTH"
+label = "bluetooth.secure Property"
+command = "getprop bluetooth.secure"
+safe_pattern = "^true$"
+level = "warning"
+description = "Bluetooth secure mode should be enabled (property)."
+remediation = "Enable Bluetooth secure mode: setprop bluetooth.secure true."
+
+[[checks]]
+id = "BT-088"
+category = "BLUETOOTH"
+label = "Bluetooth Version ≥ 5.0"
+command = "getprop ro.bluetooth.version"
+safe_pattern = '''^(5|6|7|8|9|[1-9][0-9])\.'''
+level = "medium"
+description = "Bluetooth version should be 5.0 or newer to support LE Secure Connections and mitigate SweynTooth/BLESA."
+remediation = "Upgrade device firmware to support Bluetooth 5.0+ for LE Secure Connections."
+nist_800_53 = "CM-6, SI-2"
+nist_800_121 = "§2.1"
+
+[[checks]]
+id = "BT-090"
+category = "BLUETOOTH"
+label = "Bluetooth Debug Properties"
+command = "getprop | grep -i bluetooth | grep -iE 'debug|insecure|develop|[._-]test[._-]' | head -5"
+safe_pattern = "^$"
+level = "high"
+description = "No debug-related Bluetooth properties should be set; they disable security checks and expose test interfaces."
+remediation = '''Remove all debug BT properties: setprop <debug_property> "" for each found property (requires root).'''
+nist_800_53 = "CM-6, CM-7"
+nist_800_121 = "§3.2"
+
+[[checks]]
+id = "BT-091"
+category = "BLUETOOTH"
+label = "Bluetooth Stack Crash Log"
+command = "logcat -d -b crash | grep -i bluetooth | tail -n 5"
+safe_pattern = "^$"
+level = "medium"
+description = "No recent Bluetooth crashes in the log; crashes may indicate exploitation attempts like BlueFrag (CVE-2020-0022)."
+remediation = "Investigate crash logs for exploitation indicators. Apply latest security patches to address known BT CVEs."
+nist_800_53 = "SI-3, IR-5, AU-12"
+nist_800_121 = "§3.2"
+
+[[checks]]
+id = "BT-092"
+category = "BLUETOOTH"
+label = "Raw HCI Device Nodes Unexposed"
+command = "ls /dev/hci* /dev/vhci* /dev/ttyHS* 2>/dev/null | wc -l"
+safe_pattern = "^0$"
+level = "high"
+description = "Counts raw Bluetooth HCI transport nodes. The earlier version also globbed /dev/radio*, which on a Samsung device matches /dev/radio0, the FM radio node, and has nothing to do with Bluetooth HCI. That produced a finding on any device with an FM tuner."
+remediation = "Remove exposed HCI device nodes: rm /dev/hci* /dev/radio* (requires root). Verify kernel config."
+nist_800_53 = "CM-7, AC-3"
+nist_800_121 = "§3.2"
+
+[[checks]]
+id = "BT-093"
+category = "BLUETOOTH"
+label = "Bluetooth Firmware Present"
+command = '''if ! ls /vendor >/dev/null 2>&1 && ! ls /system >/dev/null 2>&1; then echo "UNMEASURED /vendor and /system both unlistable"; else ls /vendor/bt_firmware/image/* /vendor/firmware/*bt* /vendor/firmware/crbtfw* /vendor/etc/firmware/*bt* /system/etc/firmware/*bt* /firmware/image/*bt* 2>/dev/null | wc -l; fi'''
+safe_pattern = "^[1-9][0-9]*$"
+level = "medium"
+description = "At least one Bluetooth firmware file should exist. Searches the dedicated /vendor/bt_firmware partition used by Qualcomm as well as the generic firmware directories; absence across all of them may indicate tampering or custom radio firmware."
+remediation = "Verify firmware files are intact. Restore from factory image if missing or tampered."
+nist_800_53 = "SI-7, CM-8"
+nist_800_121 = "§3.2"
+
+[[checks]]
+id = "BT-094"
+category = "BLUETOOTH"
+label = "Custom Vendor BT Libraries"
+command = '''if ! ls /vendor >/dev/null 2>&1 && ! ls /system >/dev/null 2>&1; then echo "UNMEASURED /vendor and /system both unlistable"; else ls /vendor/lib*/hw/*bluetooth* /system/lib*/hw/*bluetooth* 2>/dev/null | wc -l; fi'''
+safe_pattern = "^[1-9][0-9]*$"
+level = "medium"
+description = "At least one vendor Bluetooth HAL library should exist; absence or unexpected files may indicate tampering or supply chain risk."
+remediation = "Verify vendor BT HAL libraries are intact. Restore from factory image if missing or unexpected."
+nist_800_53 = "SR-3, SI-7, CM-8"
+nist_800_121 = "§3.2"
+
+[[checks]]
+id = "BT-095"
+category = "BLUETOOTH"
+label = "Apps with BLUETOOTH Permission"
+command = '''D=$(pm list permissions -g -d 2>/dev/null); case "$D" in ""|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*|*"does not exist"*|*"Found 0 services"*) echo "UNMEASURED pm list permissions -g -d did not answer";; *) printf '%s\n' "$D" | grep -A1 'BLUETOOTH$' | grep -c 'package:';; esac'''
+safe_pattern = "^[0-9]$"
+level = "warning"
+description = "Too many apps (10+) with BLUETOOTH permission increases risk. Zero is safe."
+remediation = "Revoke BLUETOOTH permission from unnecessary apps: pm revoke <package> android.permission.BLUETOOTH."
+empty_is_safe = false
+
+[[checks]]
+id = "BT-096"
+category = "BLUETOOTH"
+label = "Apps with BLUETOOTH_ADMIN Permission"
+command = '''D=$(pm list permissions -g -d 2>/dev/null); case "$D" in ""|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*|*"does not exist"*|*"Found 0 services"*) echo "UNMEASURED pm list permissions -g -d did not answer";; *) printf '%s\n' "$D" | grep -A1 'BLUETOOTH_ADMIN$' | grep -c 'package:';; esac'''
+safe_pattern = "^[0-2]$"
+level = "high"
+description = "Fewer than three apps should hold BLUETOOTH_ADMIN; excess apps can toggle Bluetooth, clear bonds, and change scan mode."
+remediation = "Revoke BLUETOOTH_ADMIN from unnecessary apps: pm revoke <package> android.permission.BLUETOOTH_ADMIN."
+nist_800_53 = "AC-3, AC-6, CM-7"
+nist_800_121 = "§3.2"
+
+[[checks]]
+id = "BT-097"
+category = "BLUETOOTH"
+label = "Auto‑enable Bluetooth"
+command = "settings get global bluetooth_auto_on"
+safe_pattern = "^0$"
+level = "warning"
+description = "Bluetooth should not automatically turn on (NIST AC‑18)"
+remediation = "Disable Bluetooth auto-enable: settings put global bluetooth_auto_on 0."
+
+[[checks]]
+id = "BT-098"
+category = "BLUETOOTH"
+label = "BR/EDR Secure Connections Enforcement"
+command = '''V=$(settings get global bluetooth_br_edr_secure_connections 2>/dev/null); case "$V" in 1) echo Enforced;; 0) echo NotEnforced;; *) echo UNMEASURED;; esac'''
+safe_pattern = "^Enforced$"
+level = "critical"
+description = "BR/EDR Secure Connections must be enforced to prevent the KNOB attack (CVE-2019-9506)."
+remediation = "Enforce BR/EDR Secure Connections: settings put global bluetooth_br_edr_secure_connections 1."
+nist_800_53 = "SC-8, SC-13, IA-2"
+nist_800_121 = "§4.2"
+
+[[checks]]
+id = "BT-099"
+category = "BLUETOOTH"
+label = "Discoverable Mode"
+command = "settings get global bluetooth_discoverability"
+safe_pattern = "^(null|0|)$"
+level = "warning"
+description = "Device should not be discoverable (AC-18)"
+remediation = "Disable discoverable mode: settings put global bluetooth_discoverability 0."
+
+[[checks]]
+id = "BT-101"
+category = "BLUETOOTH"
+label = "BT Device Name Info Leakage"
+command = "settings get secure bluetooth_name"
+safe_pattern = "^(null|)$"
+level = "low"
+description = "Bluetooth device name should be null or generic; names revealing model, owner, or organization aid OSINT and targeted attacks."
+remediation = '''Set a generic BT name: settings put secure bluetooth_name "Device". Avoid personal or org-identifying names.'''
+nist_800_53 = "CM-6, AC-18"
+nist_800_121 = "§3.4"
+
+[[checks]]
+id = "BT-103"
+category = "BLUETOOTH"
+label = "Bluetooth HID Host Role (accepts input devices)"
+command = '''S=$(getprop ro.build.version.sdk 2>/dev/null); V=$(getprop persist.bluetooth.profile.hid.host.enabled 2>/dev/null); [ -z "$V" ] && V=$(getprop bluetooth.profile.hid.host.enabled 2>/dev/null); if [ -z "$V" ] && [ -z "$S" ]; then echo "UNMEASURED getprop unavailable"; elif [ -z "$V" ]; then echo "hid_host=not_set"; else echo "hid_host=$V"; fi'''
+safe_pattern = "^hid_host=(false|not_set)$"
+level = "high"
+description = "The device accepts Bluetooth keyboards and mice. On an unattended kiosk, panel, POS terminal or digital-signage unit this is a physical-proximity input path: an attacker in radio range pairs an input device and types directly into the UI. It is also the precondition for the unauthenticated HID keystroke-injection class (CVE-2023-45866), where a host that accepts HID connections can be driven without completing user-confirmed pairing. Expected true on a general-purpose phone or tablet, expected false on a fixed install with no keyboard."
+remediation = "Set persist.bluetooth.profile.hid.host.enabled=false in the product build and reboot. If a keyboard is genuinely required, confirm the security patch level covers CVE-2023-45866 and restrict pairing to a provisioning mode rather than leaving the host role always on."
+empty_is_safe = false
+
+[[checks]]
+id = "BT-104"
+category = "BLUETOOTH"
+label = "Bluetooth HID Device Role (acts as an input device)"
+command = '''S=$(getprop ro.build.version.sdk 2>/dev/null); V=$(getprop persist.bluetooth.profile.hid.device.enabled 2>/dev/null); [ -z "$V" ] && V=$(getprop bluetooth.profile.hid.device.enabled 2>/dev/null); if [ -z "$V" ] && [ -z "$S" ]; then echo "UNMEASURED getprop unavailable"; elif [ -z "$V" ]; then echo "hid_device=not_set"; else echo "hid_device=$V"; fi'''
+safe_pattern = "^hid_device=(false|not_set)$"
+level = "critical"
+description = "The device can present itself as a Bluetooth keyboard or mouse to another host. Any code running here can then inject keystrokes into whatever it is paired with, crossing from this device into a workstation or another terminal. Almost never intentional outside of purpose-built peripherals."
+remediation = "Set persist.bluetooth.profile.hid.device.enabled=false in the product build and reboot."
+empty_is_safe = false
+
+[[checks]]
+id = "BT-105"
+category = "BLUETOOTH"
+label = "Bluetooth Radio rfkill State"
+command = '''B=""; for d in /sys/class/rfkill/rfkill*; do [ "$(cat $d/type 2>/dev/null)" = bluetooth ] && B=$d && break; done; if [ -z "$B" ]; then echo "UNMEASURED no rfkill node of type bluetooth"; else S=$(cat "$B/soft" 2>/dev/null); H=$(cat "$B/hard" 2>/dev/null); if [ -z "$S$H" ]; then echo "UNMEASURED rfkill node present but unreadable"; else echo "bt_soft_block=${S:-?} bt_hard_block=${H:-?}"; fi; fi'''
+safe_pattern = '''^bt_soft_block=1\b'''
+level = "high"
+description = "rfkill reports whether the Bluetooth radio is currently blocked, read straight from sysfs with no framework involvement. soft_block=1 means the radio is disabled in software. On a fixed-function device with no Bluetooth requirement the radio should be blocked; an unblocked radio is live attack surface reachable from physical proximity. Compare this against the framework's bluetooth_on setting: the two disagreeing means something re-enabled the radio outside the normal settings path."
+remediation = "If Bluetooth is not required, block the radio at boot (rfkill block bluetooth, or disable the BT HAL service in the product init rc) rather than relying on the framework toggle alone."
+empty_is_safe = false
+
+[[checks]]
+id = "BT-106"
+category = "BLUETOOTH"
+label = "Bluetooth Controller Identification"
+command = '''B=""; for d in /sys/class/rfkill/rfkill*; do [ "$(cat $d/type 2>/dev/null)" = bluetooth ] && B=$d && break; done; if [ -z "$B" ]; then echo "UNMEASURED no rfkill node of type bluetooth"; else N=$(cat "$B/name" 2>/dev/null); P=$(readlink -f "$B" 2>/dev/null); D=$(basename $(dirname $(dirname "$P")) 2>/dev/null); echo "rfkill_name=${N:-unknown} controller=${D:-unknown}"; fi'''
+safe_pattern = "."
+level = "info"
+description = "Identifies the Bluetooth controller from the rfkill device path in sysfs. The controller model is what determines which firmware-level Bluetooth CVEs apply, and it is readable without the framework, so this still answers on a transport where dumpsys is unreachable."
+remediation = "Informational. Use the controller identifier to check vendor advisories for that specific Bluetooth chipset."
+empty_is_safe = false
+
+[[checks]]
+id = "BT-107"
+category = "BLUETOOTH"
+label = "L2CAP ERTM Disabled (BlueBorne CVE-2017-1000251 mitigation)"
+command = '''V=$(cat /sys/module/bluetooth/parameters/disable_ertm 2>/dev/null); if [ -n "$V" ]; then echo "disable_ertm=$V"; elif ls /sys/module/bluetooth >/dev/null 2>&1; then echo "ERTM_PARAM_ABSENT"; else echo "UNMEASURED bluetooth kernel module not present in sysfs"; fi'''
+safe_pattern = "^(disable_ertm=Y|ERTM_PARAM_ABSENT)$"
+level = "warning"
+description = "The kernel L2CAP Enhanced Retransmission Mode is the code path exploited by CVE-2017-1000251 (BlueBorne, stack buffer overflow in the Linux L2CAP config parser). Setting the bluetooth module parameter disable_ertm=Y removes that path entirely and is the standard mitigation on devices that do not need ERTM. disable_ertm=N means the code path is reachable; whether it is exploitable depends on the kernel version, so treat this as attack-surface reduction rather than proof of vulnerability."
+remediation = "Set the module parameter at boot: add bluetooth.disable_ertm=Y to the kernel command line, or write Y to /sys/module/bluetooth/parameters/disable_ertm. Confirm no paired peripheral requires ERTM first."
+empty_is_safe = false
+
+[[checks]]
+id = "BT-108"
+category = "BLUETOOTH"
+label = "eSCO Link Disabled"
+command = '''V=$(cat /sys/module/bluetooth/parameters/disable_esco 2>/dev/null); if [ -n "$V" ]; then echo "disable_esco=$V"; elif ls /sys/module/bluetooth >/dev/null 2>&1; then echo "ESCO_PARAM_ABSENT"; else echo "UNMEASURED bluetooth kernel module not present in sysfs"; fi'''
+safe_pattern = "."
+level = "low"
+description = "Reports whether extended SCO links are disabled at the kernel module level. eSCO carries synchronous audio; it is only needed on devices doing hands-free or headset audio and is additional link-layer surface elsewhere."
+remediation = "Informational unless the device has no audio role, in which case set bluetooth.disable_esco=Y on the kernel command line."
+empty_is_safe = false
+
+[[checks]]
+id = "BT-109"
+category = "BLUETOOTH"
+label = "Bluetooth Controller Firmware Version"
+command = '''F=$(cat /vendor/bt_firmware/image/*.ver /vendor/firmware/*bt*.ver 2>/dev/null | head -1); N=$(ls /vendor/bt_firmware/image/ /vendor/firmware/*bt* 2>/dev/null | wc -l); if [ -n "$F" ]; then echo "bt_fw=$F files=$N"; elif ls /vendor >/dev/null 2>&1; then echo "BT_FW_VERSION_NOT_PRESENT files=$N"; else echo "UNMEASURED /vendor not listable"; fi'''
+safe_pattern = "."
+level = "info"
+description = "Reads the Bluetooth controller firmware build string from the vendor firmware image directory. Controller firmware is patched separately from the Android security patch level, so a current SPL does not imply current Bluetooth firmware. Readable without the framework."
+remediation = "Informational. Compare the firmware build against the chipset vendor's current release and confirm it postdates the controller advisories that apply."
+empty_is_safe = false
+
+[[checks]]
+id = "BT-110"
+category = "BLUETOOTH"
+label = "Bluetooth Stack Trace Verbosity"
+command = '''C=$(cat /apex/com.android.btservices/etc/bluetooth/bt_stack.conf /system/etc/bluetooth/bt_stack.conf /vendor/etc/bluetooth/bt_stack.conf 2>/dev/null); if [ -z "$C" ]; then echo "UNMEASURED no readable bt_stack.conf"; else T=$(printf '%s\n' "$C" | grep -c '^TRC_[A-Z_]*=[456]'); E=$(printf '%s\n' "$C" | grep -i '^TraceConf' | head -1); echo "verbose_trace_modules=$T ${E:-TraceConf=unset}"; fi'''
+safe_pattern = '''^verbose_trace_modules=0\b'''
+level = "medium"
+description = "bt_stack.conf sets the per-module trace level for the Bluetooth stack. Levels 4 to 6 (DEBUG through VERBOSE) cause the stack to log link keys, addresses and protocol payloads to the system log, which any process able to read logs can then harvest. Level 2 (WARNING) is the shipping default. Read directly from the config file, so this answers without the framework."
+remediation = "Set every TRC_* entry in bt_stack.conf to 2 or lower and rebuild the Bluetooth APEX or vendor image. Do not ship a build with stack tracing raised."
+empty_is_safe = false
+
+[[checks]]
+id = "BT-111"
+category = "BLUETOOTH"
+label = "Bluetooth Bonded Device Store Not World-Readable"
+command = '''P=""; for d in /data/misc/bluedroid /data/vendor/bluetooth /data/misc/bluetooth; do ls -d "$d" >/dev/null 2>&1 && P="$P $d"; done; if [ -z "$P" ]; then echo "UNMEASURED bonded-device directories not listable from this context"; else R=""; for d in $P; do ls "$d" >/dev/null 2>&1 && R="$R $d"; done; [ -n "$R" ] && echo "READABLE_BOND_STORE:$R" || echo "BOND_STORE_PROTECTED:$P"; fi'''
+safe_pattern = "^BOND_STORE_PROTECTED"
+level = "critical"
+description = "bt_config.conf under the Bluetooth data directory holds the adapter address, every bonded peer and their link keys. A shell that can read it can clone the pairing relationship and decrypt or impersonate links. On a correctly labelled device the directory is confined to the bluetooth domain and even a root shell in another domain is refused. A denied read is reported as UNMEASURED rather than as a pass, because SELinux denies stat as well as read and an absent directory and a protected one look identical to a naive test."
+remediation = "Confirm the bonded-device directory carries the bluetooth_data_file label and that no non-bluetooth domain has read access in the shipping policy."
+empty_is_safe = false
+
+[[checks]]
+id = "BT-112"
+category = "BLUETOOTH"
+label = "Bluetooth HAL Interface Version"
+command = '''H=$(ls /vendor/bin/hw/ 2>/dev/null | grep -i 'hardware.bluetooth' | head -3 | tr '\n' ' '); if [ -z "$H" ]; then if ls /vendor/bin/hw >/dev/null 2>&1; then echo "NO_BLUETOOTH_HAL_BINARY"; else echo "UNMEASURED /vendor/bin/hw not listable"; fi; else echo "bt_hal=$H"; fi'''
+safe_pattern = "."
+level = "info"
+description = "Reports which Bluetooth HAL implementation is installed. HIDL @1.0 is the original interface; @1.1 added controller error reporting and current builds use the AIDL interface. An old HIDL revision on a recent platform usually means the vendor Bluetooth stack has not been refreshed alongside the framework."
+remediation = "Informational. Where the platform supports it, move the vendor implementation to the AIDL Bluetooth HAL so it receives current fixes."
+empty_is_safe = false
+
+[[checks]]
+id = "BT-113"
+category = "BLUETOOTH"
+label = "Bluetooth Stack Process Not Running As Root"
+command = '''P=$( (ps -A -o user,name 2>/dev/null || /system/bin/ps -A -o user,name 2>/dev/null) ); if [ -z "$P" ]; then echo "UNMEASURED no process listing available"; else B=$(printf '%s\n' "$P" | grep -iE 'com[.]android[.]bluetooth|hardware[.]bluetooth'); if [ -z "$B" ]; then echo "BLUETOOTH_STACK_NOT_RUNNING"; elif printf '%s\n' "$B" | grep -qE '^[[:space:]]*root[[:space:]]'; then echo "ROOT_BLUETOOTH_PROCESS"; else echo "BT_PROCESS_UNPRIVILEGED"; fi; fi'''
+safe_pattern = "^(BT_PROCESS_UNPRIVILEGED|BLUETOOTH_STACK_NOT_RUNNING)$"
+level = "high"
+description = "The Bluetooth stack and its HAL parse attacker-reachable radio input, so they must not run as root. AOSP runs both as the dedicated bluetooth uid. A root Bluetooth process turns any parsing bug in the stack into full system compromise. Read from the process list, so it answers without the framework."
+remediation = "Run the Bluetooth app and HAL service as the bluetooth uid in the product init rc, never as root."
+empty_is_safe = false
+
+[[checks]]
+id = "BT-114"
+category = "BLUETOOTH"
+label = "Bluetooth Profile Toggle Helper Not Shell-Executable"
+command = '''S=$(ls -l /vendor/bin/*bt*role* /vendor/bin/*bluetooth*role* /vendor/bin/*bt_profile* 2>/dev/null); if [ -z "$S" ]; then if ls /vendor/bin >/dev/null 2>&1; then echo "NO_PROFILE_TOGGLE_HELPER"; else echo "UNMEASURED /vendor/bin not listable"; fi; else printf '%s\n' "$S" | grep -E '^-...(.)?.?x' && echo "SHELL_EXECUTABLE_TOGGLE_HELPER" || echo "TOGGLE_HELPER_RESTRICTED"; fi'''
+safe_pattern = "^(NO_PROFILE_TOGGLE_HELPER|TOGGLE_HELPER_RESTRICTED)$"
+level = "warning"
+description = "Some vendor images ship a helper that flips Bluetooth profiles by writing persist.bluetooth.profile.* properties and broadcasting an unbond intent. When that helper is group or world executable, any shell on the device can change which Bluetooth profiles the platform exposes and can force-clear existing bonds, without going through settings or any permission check."
+remediation = "Restrict the helper to root only (0700, root:root) or remove it from production images and perform profile selection at build time."
+empty_is_safe = false
+
+[[checks]]
+id = "BT-115"
+category = "BLUETOOTH"
+label = "Kernel Bluetooth HCI Device Exposure"
+command = '''if ! ls -d /sys/class/bluetooth >/dev/null 2>&1; then echo "UNMEASURED /sys/class/bluetooth not listable"; else N=$(ls /sys/class/bluetooth/ 2>/dev/null | grep -c 'hci'); echo "kernel_hci_devices=$N"; fi'''
+safe_pattern = "^kernel_hci_devices=0$"
+level = "medium"
+description = "Android drives Bluetooth through a userspace HAL, so no kernel HCI device should be registered under /sys/class/bluetooth. An hci interface present here means a BlueZ-style kernel path is active alongside or instead of the Android stack, which exposes the kernel L2CAP, RFCOMM and SCO implementations directly and is usually a sign of a debug or vendor-bringup configuration left enabled."
+remediation = "Identify what registered the HCI device (a btusb, btsdio or hci_uart driver) and remove it from the shipping kernel configuration if the platform uses the Android userspace stack."
+empty_is_safe = false

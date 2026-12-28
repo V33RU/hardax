@@ -1,0 +1,397 @@
+# privacy - 42 checks
+# Values are byte-identical to the JSON bundle this replaced.
+# Multi-line literal strings ('''...''') hold shell and regex verbatim:
+# no escaping, and what you read is what runs on the device.
+
+[[checks]]
+category = "PRIVACY"
+label = "Microphone Mute"
+command = "settings get global microphone_mute"
+safe_pattern = "."
+level = "info"
+description = "Hardware microphone mute status"
+remediation = "Toggle microphone mute via quick settings or Settings > Sound > Microphone."
+
+[[checks]]
+category = "PRIVACY"
+label = "Camera Mute"
+command = "settings get global camera_mute"
+safe_pattern = "."
+level = "info"
+description = "Hardware camera mute status"
+remediation = "Toggle camera mute via quick settings or Settings > Privacy > Camera access."
+
+[[checks]]
+category = "PRIVACY"
+label = "Voice Recording Apps"
+command = "dumpsys media.audio_policy 2>/dev/null | grep -i 'recording' | head -5"
+safe_pattern = "."
+level = "info"
+description = "Apps using audio recording"
+remediation = "Revoke microphone permission for untrusted apps in Settings > Apps > Permissions."
+
+[[checks]]
+category = "PRIVACY"
+label = "Clipboard Access Notification"
+command = "settings get secure show_clipboard_access_notification"
+safe_pattern = "^1$"
+level = "warning"
+description = "Should notify when apps access clipboard"
+remediation = "Enable clipboard access alerts in Settings > Privacy > Show clipboard access."
+
+[[checks]]
+category = "PRIVACY"
+label = "Clipboard Service"
+command = "dumpsys clipboard 2>/dev/null | head -10"
+safe_pattern = "."
+level = "info"
+description = "Clipboard service status"
+remediation = "Clear clipboard regularly and avoid copying sensitive data like passwords."
+
+[[checks]]
+category = "PRIVACY"
+label = "Screen Brightness Mode"
+command = "settings get system screen_brightness_mode"
+safe_pattern = "."
+level = "info"
+description = "Auto-brightness status"
+remediation = "Review brightness settings in Settings > Display > Brightness level."
+
+[[checks]]
+category = "PRIVACY"
+label = "Adaptive Brightness"
+command = "settings get system screen_auto_brightness_adj"
+safe_pattern = "."
+level = "info"
+description = "Adaptive brightness setting"
+remediation = "Adjust adaptive brightness in Settings > Display > Adaptive brightness."
+
+[[checks]]
+category = "PRIVACY"
+label = "Always On Display"
+command = "settings get secure doze_always_on"
+safe_pattern = "0|null"
+level = "info"
+description = "Always on display may show sensitive info"
+remediation = "Disable always-on display in Settings > Display > Lock screen > Always on display."
+
+[[checks]]
+category = "PRIVACY"
+label = "Screen Capture Disabled (Device Policy)"
+command = '''D=$(dumpsys device_policy 2>/dev/null | grep -iE 'screen ?capture ?disabled|mScreenCaptureDisabled' | head -3); [ -z "$D" ] && echo NO_POLICY || echo "$D"'''
+safe_pattern = "true|=1|disabled=true"
+level = "info"
+description = "Reports whether a device/profile owner has disabled screen capture (screenshots and screen recording) via DevicePolicyManager.setScreenCaptureDisabled. On a managed kiosk, POS, medical or BYOD-work-profile device that handles sensitive on-screen data, screen capture should be disabled by policy so content cannot be exfiltrated via screenshots or screen recording. NO_POLICY means no admin has set the restriction (screenshots are allowed), which is the stock default and reported as INFO rather than a failure, since it is only a finding on devices that are meant to be locked down. This replaces an earlier check that mistakenly read the unrelated screensaver_enabled setting."
+remediation = "On a managed device, have the DPC call DevicePolicyManager.setScreenCaptureDisabled(admin, true). This blocks screenshots, screen recording and non-system screen sharing for the affected user/profile. There is no stock user-facing toggle; it requires a device or profile owner."
+
+[[checks]]
+category = "PRIVACY"
+label = "Location Services Mode"
+command = "settings get secure location_mode"
+safe_pattern = "0"
+level = "info"
+description = "Location services mode (0=off, 3=high accuracy)"
+remediation = "Disable location or reduce accuracy in Settings > Location > Location services."
+
+[[checks]]
+category = "PRIVACY"
+label = "GPS Enabled"
+command = "settings get secure location_providers_allowed"
+safe_pattern = "."
+level = "info"
+description = "Allowed location providers"
+remediation = "Remove unnecessary location providers in Settings > Location."
+
+[[checks]]
+category = "PRIVACY"
+label = "Location History"
+command = "settings get secure location_history_enabled"
+safe_pattern = "^(0|null)$"
+level = "warning"
+description = "Location history can be privacy concern"
+remediation = "Disable location history in Settings > Location > Location services > Google Location History."
+
+[[checks]]
+category = "PRIVACY"
+label = "Network Location Provider"
+command = "settings get secure network_location_opt_in"
+safe_pattern = "."
+level = "info"
+description = "Network-based location opt-in status"
+remediation = "Opt out of network location in Settings > Location > Location services."
+
+[[checks]]
+category = "PRIVACY"
+label = "Notification Listeners"
+command = "settings get secure enabled_notification_listeners"
+safe_pattern = "^(|null)$"
+level = "warning"
+description = "Notification listeners can read all notifications including OTPs"
+remediation = "Remove untrusted notification listeners in Settings > Apps > Special access > Notification access."
+
+[[checks]]
+category = "PRIVACY"
+label = "Notification Policy Access"
+command = "settings get secure enabled_notification_policy_access_packages"
+safe_pattern = "."
+level = "info"
+description = "Apps with notification policy access"
+remediation = "Review apps with notification policy access in Settings > Apps > Special access."
+
+[[checks]]
+category = "PRIVACY"
+label = "Lock Screen Notifications"
+command = "settings get secure lock_screen_allow_private_notifications"
+safe_pattern = "^0$"
+level = "warning"
+description = "Private notifications on lock screen"
+remediation = "Hide sensitive notifications on lock screen in Settings > Notifications > Lock screen."
+
+[[checks]]
+category = "PRIVACY"
+label = "Heads Up Notifications"
+command = "settings get global heads_up_notifications_enabled"
+safe_pattern = "."
+level = "info"
+description = "Heads up notification display"
+remediation = "Disable heads-up notifications in Settings > Notifications if they reveal sensitive content."
+
+[[checks]]
+category = "PRIVACY"
+label = "Screen Lock Enabled"
+command = "settings get secure lockscreen.password_type"
+safe_pattern = "^(65536|131072|196608|262144|327680|393216)$"
+level = "critical"
+description = "Device should have PIN/Password/Pattern lock enabled"
+remediation = "Set a PIN, password, or pattern in Settings > Security > Screen lock immediately."
+
+[[checks]]
+category = "PRIVACY"
+label = "Lock Screen Timeout"
+command = "settings get system screen_off_timeout"
+safe_pattern = "^([1-9][0-9]{0,3}|[12][0-9]{4}|30000)$"
+level = "warning"
+description = "Screen timeout should be 30 seconds or less for security"
+remediation = "Reduce screen timeout to 30 seconds or less in Settings > Display > Screen timeout."
+
+[[checks]]
+category = "PRIVACY"
+label = "Show Passwords Disabled"
+command = "settings get system show_password"
+safe_pattern = "^(0|null)$"
+level = "warning"
+description = "Passwords should not be shown when typing"
+remediation = "Disable show passwords in Settings > Privacy > Show passwords."
+
+[[checks]]
+category = "PRIVACY"
+label = "Lock Screen Notification Visibility"
+command = "settings get secure lock_screen_show_notifications"
+safe_pattern = "^0$"
+level = "warning"
+description = "Sensitive notifications should be hidden on lock screen"
+remediation = '''Set lock screen notifications to "Hide sensitive content" in Settings > Notifications.'''
+
+[[checks]]
+category = "PRIVACY"
+label = "Smart Lock Disabled"
+command = "settings get secure trust_agents_initialized"
+safe_pattern = "^(0|null)$"
+level = "warning"
+description = "Smart Lock may reduce security by keeping device unlocked"
+remediation = "Disable Smart Lock in Settings > Security > Smart Lock to prevent bypass."
+
+[[checks]]
+category = "PRIVACY"
+label = "Sensors Privacy Mode"
+command = "settings get secure sensors_off"
+safe_pattern = "."
+level = "info"
+description = "Sensor privacy mode status"
+remediation = "Enable sensor privacy mode via quick settings tile to block sensor access."
+
+[[checks]]
+category = "PRIVACY"
+label = "Step Counter"
+command = "dumpsys sensorservice 2>/dev/null | grep -i 'step' | head -3"
+safe_pattern = "."
+level = "info"
+description = "Step counter sensor status"
+remediation = "Revoke body sensor permissions from apps that do not need step data."
+
+[[checks]]
+category = "PRIVACY"
+label = "Active Sensors"
+command = "dumpsys sensorservice 2>/dev/null | grep -i 'active' | head -10"
+safe_pattern = "."
+level = "info"
+description = "Currently active sensors"
+remediation = "Review and close apps using sensors unnecessarily, or enable sensors-off toggle."
+
+[[checks]]
+category = "PRIVACY"
+label = "Clipboard Access"
+command = "cmd clipboard get-primary-clip"
+safe_pattern = "^$"
+level = "info"
+description = "Check if clipboard has sensitive data"
+remediation = "Clear the clipboard after copying sensitive data to prevent leaks."
+empty_is_safe = true
+
+[[checks]]
+category = "PRIVACY"
+label = "Clipboard History"
+command = "dumpsys clipboard | grep 'Historical'"
+safe_pattern = "^$"
+level = "warning"
+description = "Clipboard history should be disabled to prevent data leaks"
+remediation = "Disable clipboard history in your keyboard settings or use a clipboard manager with auto-clear."
+empty_is_safe = true
+
+[[checks]]
+category = "PRIVACY"
+label = "Fingerprint / Setup Complete"
+command = "settings get secure user_setup_complete"
+safe_pattern = "^1$"
+level = "info"
+description = "Check if device setup is complete"
+remediation = "Complete device setup wizard to ensure all security features are configured."
+
+[[checks]]
+category = "PRIVACY"
+label = "Trust Agents Enabled"
+command = "settings get secure enabled_trust_agents"
+safe_pattern = "^$"
+level = "warning"
+description = "May allow unlock bypass via smart lock"
+remediation = "Disable trust agents in Settings > Security > Smart Lock to prevent unlock bypass."
+empty_is_safe = true
+
+[[checks]]
+category = "PRIVACY"
+label = "Microphone Usage"
+command = "dumpsys media.audio_flinger | grep -i active"
+safe_pattern = "^$"
+level = "info"
+description = "Detects open microphones"
+remediation = "Close apps actively using the microphone, or revoke mic permissions for untrusted apps."
+empty_is_safe = true
+
+[[checks]]
+category = "PRIVACY"
+label = "Camera Usage"
+command = "dumpsys media.camera | grep -i client"
+safe_pattern = "^$"
+level = "info"
+description = "Detects active camera clients"
+remediation = "Close apps actively using the camera, or revoke camera permissions for untrusted apps."
+empty_is_safe = true
+
+[[checks]]
+category = "PRIVACY"
+label = "Sensors in Use"
+command = "dumpsys sensorservice | grep 'active' | grep -v '0'"
+safe_pattern = "^$"
+level = "info"
+description = "Shows currently used sensors"
+remediation = "Close unnecessary apps using sensors, or enable the sensors-off quick settings tile."
+empty_is_safe = true
+
+[[checks]]
+category = "PRIVACY"
+label = "Network Telemetry"
+command = "settings get global usage_reporting_enabled"
+safe_pattern = "^0$"
+level = "info"
+description = "Should be disabled unless required"
+remediation = "Disable usage reporting in Settings > Privacy > Usage and diagnostics."
+
+[[checks]]
+category = "PRIVACY"
+label = "Sensitive Data in Logs"
+command = '''logcat -d 2>/dev/null | grep -iE '(password|passwd|token|secret|credential|api[_-]?key)"?[[:space:]]*[:=][[:space:]]*"?[^[:space:]"'"'"',}]{8,}' | head -5'''
+safe_pattern = "^$"
+level = "warning"
+description = "Sensitive data found in system logs"
+remediation = "Clear logs with 'logcat -c' and fix apps that log sensitive data in plaintext."
+empty_is_safe = true
+
+[[checks]]
+category = "PRIVACY"
+label = "Backup Files on Device"
+command = '''find /sdcard /data \( -name '*.bak' -o -name '*.backup' -o -name '*.old' -o -name '*export*' \) | head -10'''
+safe_pattern = "^$"
+level = "warning"
+description = "Finds backup and export artifacts under /sdcard and /data. These are commonly plaintext copies of data the application otherwise stores encrypted, and they survive uninstall. Covers the .bak, .backup, .old and *export* name patterns; the four were previously split across two near-identical checks that reported the same files twice. The globs are grouped so the find applies to both roots rather than only the last one."
+remediation = "Delete unnecessary backup files or move them to encrypted storage."
+empty_is_safe = true
+
+[[checks]]
+category = "PRIVACY"
+label = "Log Files Accessible"
+command = "find /data /sdcard -name '*.log' -type f 2>/dev/null | head -5"
+safe_pattern = "."
+level = "info"
+description = "Log files may contain sensitive information"
+remediation = "Remove unnecessary log files and restrict log directory permissions."
+
+[[checks]]
+category = "PRIVACY"
+label = "Cleartext Storage Check"
+command = "find /data -name 'shared_prefs' -type d 2>/dev/null | head -3"
+safe_pattern = "."
+level = "info"
+description = "SharedPreferences directories - may store data in cleartext"
+remediation = "Use EncryptedSharedPreferences or Android Keystore for sensitive data."
+
+[[checks]]
+category = "PRIVACY"
+label = "Location Data Stored"
+command = '''find /data -maxdepth 6 -type f -name '*.db' | head -40 | while IFS= read -r db; do strings -n 4 "$db" 2>/dev/null | grep -m1 -iE '^(CREATE TABLE|)[^\n]*(location|geofence|gps|latitude)' >/dev/null 2>&1 && echo "$db"; done | head -5'''
+safe_pattern = "^$"
+level = "info"
+description = "Looks for databases holding location tables by scanning the file bytes for location, geofence, gps or latitude schema strings. The earlier version ran sqlite3 against every .db found under /data with no depth limit, querying sqlite_master. That opened each live application database read-write, which can trigger journal recovery or a WAL checkpoint and writes to app data during a read-only audit. Reading bytes with strings answers the same question without touching the file. Bounded to 40 databases at depth 6."
+remediation = "Delete location databases from unused apps and disable location history."
+empty_is_safe = true
+
+[[checks]]
+category = "PRIVACY"
+label = "Database Files Present"
+command = "find /data -name '*.db' -o -name '*.sqlite' 2>/dev/null | wc -l"
+safe_pattern = "."
+level = "info"
+description = "Database files count - may contain PHI, verify encryption"
+remediation = "Ensure databases are encrypted with SQLCipher or equivalent. Audit for PHI."
+
+[[checks]]
+category = "PRIVACY"
+label = "Restricted Settings Enabled (Android 13+)"
+command = "settings get global enhanced_confirmation_mode 2>/dev/null"
+safe_pattern = "^1$"
+level = "warning"
+empty_is_safe = false
+null_is_safe = false
+description = "Android 13 introduces Restricted Settings: when a sideloaded app tries to enable Accessibility, Notification Listener, Device Admin, or BindVpnService, Android blocks the toggle and shows a 'Restricted setting' dialog. Setting should be 1."
+remediation = "Ensure enhanced_confirmation_mode is 1. On Android 13+ this is on by default; if changed, restore it."
+
+[[checks]]
+id = "PRIV-CREDMGR-001"
+category = "PRIVACY"
+label = "Credential Manager / Passkey Provider"
+command = '''SDK=$(getprop ro.build.version.sdk 2>/dev/null); C=$(settings get secure credential_service 2>/dev/null); A=$(settings get secure autofill_service 2>/dev/null); echo "sdk=${SDK:-unknown} credential_service=${C:-unset} autofill_service=${A:-unset}"'''
+safe_pattern = "."
+level = "verify"
+description = "Android 14 introduced Credential Manager, the unified API that brokers passkeys, passwords, and federated sign-in. The selected providers are recorded in the secure settings credential_service and autofill_service keys as component names. A credential or autofill provider sees every credential the user is offered at sign-in time, so an attacker-installed provider is a full credential interception channel that needs no accessibility service and no root. Reported for review rather than as pass or fail because the legitimate provider differs by deployment (Google Password Manager, an enterprise password manager, an OEM vault), so only an operator can say which component name is expected. A value of 'null' means no provider is selected."
+remediation = "Confirm every component name listed resolves to an approved package. Remove unrecognised providers, and on managed fleets restrict credential and autofill providers through the DPC allowlist so a sideloaded app cannot register as one."
+requires_manual_review = true
+
+[[checks]]
+id = "PRIV-SENSORTOGGLE-001"
+category = "PRIVACY"
+label = "Sensor Privacy Toggles (Camera and Microphone)"
+command = '''D=$(dumpsys sensor_privacy 2>/dev/null | head -12); if [ -z "$D" ]; then C=$(settings get secure camera_toggle_enabled 2>/dev/null); M=$(settings get secure mic_toggle_enabled 2>/dev/null); echo "NO_SENSOR_PRIVACY_SERVICE camera=${C:-null} mic=${M:-null}"; else printf '%s\n' "$D"; fi'''
+safe_pattern = "."
+level = "info"
+empty_is_safe = false
+description = "Reports the state of the platform camera and microphone privacy toggles introduced in Android 12. When enabled, the toggle cuts the sensor at a level below the permission model, so an app holding CAMERA or RECORD_AUDIO receives blank frames or silence rather than data. On devices with a hardware kill switch the cut is physical. This matters for a POS terminal or kiosk in a sensitive environment, where the correct posture is often to have the sensors disabled outright rather than merely unpermissioned. Reported as evidence because the desired state depends entirely on whether the deployment uses the camera or microphone at all."
+remediation = "On a kiosk, POS or fixed-function device with no camera or microphone use case, enable both privacy toggles or use device policy to disable the camera outright, which is stronger than relying on runtime permission grants."

@@ -1,0 +1,124 @@
+# medical - 12 checks
+# Values are byte-identical to the JSON bundle this replaced.
+# Multi-line literal strings ('''...''') hold shell and regex verbatim:
+# no escaping, and what you read is what runs on the device.
+
+[[checks]]
+category = "MEDICAL"
+label = "Medical/Healthcare Apps Detected"
+command = "pm list packages 2>/dev/null | grep -iE 'medical|health|patient|clinical|diagnostic|therapy|monitor|vital|ecg|ekg|pulse|oximeter|glucose|insulin|infusion|ventilator|imaging|dicom|pacs|ehr|emr|epic|cerner' | head -15"
+safe_pattern = "."
+level = "info"
+description = "Medical/healthcare applications installed - device may handle PHI"
+remediation = "Audit installed medical apps for PHI handling compliance. Remove unauthorized health apps."
+
+[[checks]]
+category = "MEDICAL"
+label = "FDA/Medical Build Properties"
+command = "getprop 2>/dev/null | grep -iE 'medical|fda|iec|hipaa|clinical|regulated' | head -5"
+safe_pattern = "."
+level = "info"
+description = "Medical/regulatory build properties set by manufacturer"
+remediation = "Verify regulatory properties match device certification. Contact manufacturer if properties are missing."
+
+[[checks]]
+category = "MEDICAL"
+label = "HL7/FHIR Ports (2575, 8080)"
+command = "netstat -tlnp 2>/dev/null | grep -E ':(2575|8080|8443)[^0-9]' || ss -tlnp 2>/dev/null | grep -E ':(2575|8080|8443)[^0-9]'"
+safe_pattern = "."
+level = "info"
+description = "HL7/FHIR API ports - verify TLS and authentication"
+remediation = "Enable TLS on all HL7/FHIR endpoints. Require authentication and restrict access by IP allowlist."
+
+[[checks]]
+category = "MEDICAL"
+label = "DICOM Ports (104, 11112)"
+command = "netstat -tlnp 2>/dev/null | grep -E ':104([^0-9]|$)|:11112' || ss -tlnp 2>/dev/null | grep -E ':104([^0-9]|$)|:11112'"
+safe_pattern = "."
+level = "info"
+description = "DICOM imaging ports - verify security configuration"
+remediation = "Enable DICOM TLS and enforce association-level access controls. Restrict ports via firewall rules."
+
+[[checks]]
+category = "MEDICAL"
+label = "Unencrypted PHI Indicators"
+command = '''find /sdcard /data -type f \( -name '*.csv' -o -name '*.txt' -o -name '*.xml' \) -print0 | xargs -0 grep -l -iE 'patient|ssn|dob|mrn|diagnosis|medication' 2>/dev/null | head -5'''
+safe_pattern = "^$"
+level = "critical"
+description = "Potential unencrypted PHI found - HIPAA violation risk!"
+remediation = "Encrypt or delete unprotected PHI files immediately. Implement full-disk or file-level encryption."
+empty_is_safe = true
+
+[[checks]]
+category = "MEDICAL"
+label = "Log Files with PHI Risk"
+command = "find /data -name '*.log' -print0 | xargs -0 grep -l -iE 'patient|ssn|dob|mrn|diagnosis|medication' 2>/dev/null | head -5"
+safe_pattern = "^$"
+level = "critical"
+description = "Log files may contain PHI - must be encrypted or purged"
+remediation = "Purge log files containing PHI and configure logging to exclude sensitive patient data."
+empty_is_safe = true
+
+[[checks]]
+category = "MEDICAL"
+label = "External Storage PHI Risk"
+command = '''R=$(ls /sdcard/*.db /sdcard/*.csv /sdcard/Download/*.db 2>&1); case "$R" in *"Permission denied"*) echo "UNMEASURED the external-storage data files not listable from this context"; exit 0;; esac; printf '%s\n' "$R" | grep -v 'No such file or directory''''
+safe_pattern = "^$"
+level = "critical"
+description = "Sensitive files on unencrypted external storage - PHI exposure risk!"
+remediation = "Move sensitive files off external storage to encrypted internal storage. Disable external storage access if not needed."
+empty_is_safe = true
+
+[[checks]]
+id = "MED-PHD-11073-001"
+category = "MEDICAL"
+label = "IEEE 11073 PHD Bluetooth Pairing Mode"
+command = "dumpsys bluetooth_manager 2>/dev/null | grep -iE 'profile.*hdp|health.*device|11073' | head -10"
+safe_pattern = "^$"
+level = "warning"
+description = "IEEE 11073 Personal Health Device (PHD) profile runs over Bluetooth HDP. Spec allows 'Just Works' pairing with no authentication, which exposes vital-sign telemetry (glucometer, BP cuff, pulse-ox) to passive sniffing and active spoofing. Any HDP/11073 profile present on a clinical device should require LE Secure Connections with numeric comparison, not Just Works."
+remediation = "Disable the HDP profile when not in active use ('dumpsys bluetooth_manager' to confirm). For 11073 devices that must remain paired, enforce LE Secure Connections in the gateway app and reject Just Works bonds."
+empty_is_safe = true
+
+[[checks]]
+id = "MED-PACS-WRITE-001"
+category = "MEDICAL"
+label = "PACS C-STORE Write Endpoint Exposed"
+command = '''L=$(netstat -tlnp 2>/dev/null); if [ -n "$L" ]; then printf '%s\n' "$L" | grep -E ':(104|11112|2762|2761)([^0-9]|$)' | awk '{print $4}'; exit 0; fi; S=$(ss -tlnp 2>/dev/null); if [ -n "$S" ]; then printf '%s\n' "$S" | grep -E ':(104|11112|2762|2761)([^0-9]|$)' | awk '{print $4}'; exit 0; fi; echo "UNMEASURED neither netstat nor ss returned a socket listing"'''
+safe_pattern = '''^(|127\.0\.0\.1:|::1:)'''
+level = "critical"
+description = "DICOM C-STORE ports (104, 11112, 2762 secure, 2761) bound to a non-loopback address with no TLS expose the PACS to anonymous image upload. Attackers have used this to inject crafted DICOM files that pivot into the reading workstation (the DICOM-file-is-a-polyglot class of attack) and to overwrite legitimate studies. Safe outcome: no DICOM port listening, or bound to loopback only."
+remediation = "Bind the C-STORE SCP to loopback and front it with a TLS-terminating reverse proxy that enforces certificate-based AE authentication. Require User Identity Negotiation and reject C-STORE from un-allowlisted Calling AE Titles."
+empty_is_safe = true
+
+[[checks]]
+id = "MED-INSULIN-BLE-001"
+category = "MEDICAL"
+label = "Insulin Pump / CGM BLE Bonding Required"
+command = "pm list packages 2>/dev/null | grep -iE 'insulin|pump|cgm|dexcom|medtronic|tandem|omnipod|libre|glucose' | head -5"
+safe_pattern = "^$"
+level = "info"
+description = "Detects companion apps for insulin pumps and CGMs (Dexcom, Medtronic, Tandem, Omnipod, Libre). App presence is not itself a vulnerability, so this is informational - it surfaces the device class so the operator can verify the BLE link. Several historical exploits (e.g. CVE-2019-10964 Medtronic MiniMed, CVE-2023-43208 OneTouch) abused unauthenticated or replayable BLE bonds to deliver an insulin dose or spoof glucose readings. If a pump/CGM app is installed, confirm the companion device is bonded with LE Secure Connections and that the app rejects unbonded GATT writes."
+remediation = "In the companion app, require LE Secure Connections bonding before any dosing or alarm-override command. Audit Bluetooth bond list (dumpsys bluetooth_manager) and remove unknown devices. Disable BLE when the pump is not in active use."
+empty_is_safe = true
+
+[[checks]]
+id = "MED-CARDIAC-TELEMETRY-001"
+category = "MEDICAL"
+label = "Cardiac Implant / Pacemaker Telemetry App"
+command = "pm list packages 2>/dev/null | grep -iE 'pacemaker|icd|crt|cardiac|merlin|carelink|latitude|smartview|biotronik|abbott.*cardiac|medtronic.*cardiac' | head -5"
+safe_pattern = "^$"
+level = "info"
+description = "Detects Android companion / programmer apps for cardiac implantable electronic devices (CIEDs): pacemakers, ICDs, CRT-D. App presence on a legitimate clinical programmer is expected and not itself a vulnerability, so this is informational - it surfaces the device class for manual review. The St Jude Merlin@home (CVE-2017-12712), Medtronic CareLink 2090 (CVE-2018-8870), and Abbott (CVE-2019-19550) cases all involved unencrypted or weakly-authenticated telemetry that allowed an attacker within RF range to read or alter pacing settings. If such an app is installed, verify the radio link uses encrypted, authenticated programming."
+remediation = "Confirm the implant firmware enforces encrypted, authenticated MICS/BLE telemetry and that the companion app rejects sessions over plaintext channels. Restrict the app to a managed work profile and require biometric/PIN before any reprogramming action."
+empty_is_safe = true
+
+[[checks]]
+id = "MED-HEALTHCONNECT-001"
+category = "MEDICAL"
+label = "Health Connect Data Store Present"
+command = '''L=$(pm list packages 2>/dev/null); case "$L" in ""|*"Failure calling service"*|*"Can't find service"*|*"Failed transaction"*) echo "UNMEASURED pm list packages did not answer";; *) P=$(printf '%s\n' "$L" | grep -iE 'healthdata|health[.]connect' | sed 's/^package://' | tr '\n' ' '); N=$(pm list permissions 2>/dev/null | grep -c 'permission.health'); echo "health_connect=${P:-none} health_permissions_declared=${N:-0}";; esac'''
+safe_pattern = "."
+level = "info"
+description = "Health Connect is the on-device store that aggregates health and fitness records (heart rate, sleep, blood glucose, steps, cycle tracking) from every app that writes to it, and became a platform component in Android 14. It concentrates data that is individually low-value into one queryable store guarded by the android.permission.health.* permission family. This reports whether the store is installed and how many health permissions the platform declares. Informational: presence on a consumer or clinical device is expected. It is reported so an auditor knows a consolidated health record exists on the device and can review which apps hold read access to it."
+remediation = "Review granted health permissions per app in Settings > Security and privacy > Privacy > Health Connect and revoke read access for any app that does not need it. On managed devices, treat Health Connect as regulated data at rest and confirm it falls inside the device encryption and remote wipe policy."
