@@ -147,14 +147,29 @@
   ],
   "Writable System Partition": [
     [
-      "",
+      "system=ro at=/system",
       "SAFE",
-      "/system read-only"
+      "legacy layout, /system mounted read-only"
     ],
     [
-      "/dev/block/dm-0 on /system type ext4 (rw,seclabel,relatime)",
+      "system=ro at=/ system-as-root",
+      "SAFE",
+      "system-as-root layout: the system image is mounted at / and is read-only"
+    ],
+    [
+      "system=rw at=/system rw,seclabel,relatime",
       "CRITICAL",
       "/system genuinely writable"
+    ],
+    [
+      "system=rw at=/ system-as-root rw,seclabel,relatime",
+      "CRITICAL",
+      "system-as-root remounted writable; the old ' /system ' grep could not see this"
+    ],
+    [
+      "UNMEASURED no mount table readable",
+      "VERIFY",
+      "neither /proc/mounts nor mount(8) answered, so nothing was established"
     ]
   ],
   "dm-verity Mode and Source Consistency": [
@@ -352,24 +367,34 @@
   ],
   "Crash Artifact Accumulation Beyond Tombstones": [
     [
-      "crash_files=4 minidumps=none ramdump_paths=/sys/fs/pstore",
+      "crash_files=4 denied_dirs=0 minidumps=none ramdump_paths=/sys/fs/pstore",
       "SAFE",
-      "real device: 4 ANR traces. An earlier version also counted /data/log, which on Samsung holds ordinary app logs, and reported 85"
+      "real device: 4 ANR traces, every crash directory surveyed. An earlier version also counted /data/log, which on Samsung holds ordinary app logs, and reported 85"
     ],
     [
-      "crash_files=0 minidumps=none ramdump_paths=none",
+      "crash_files=0 denied_dirs=0 minidumps=none ramdump_paths=none",
       "SAFE",
-      "clean device"
+      "clean device, complete survey"
     ],
     [
-      "crash_files=180 minidumps=none ramdump_paths=/data/vendor/ramdump",
+      "crash_files=180 denied_dirs=0 minidumps=none ramdump_paths=/data/vendor/ramdump",
       "WARNING",
       "large genuine accumulation"
     ],
     [
-      "crash_files=2 minidumps=/data/x.dmp ramdump_paths=none",
+      "crash_files=2 denied_dirs=0 minidumps=/data/x.dmp ramdump_paths=none",
       "WARNING",
       "any minidump is a memory image on disk"
+    ],
+    [
+      "crash_files=2 denied_dirs=4 minidumps=none ramdump_paths=/sys/fs/pstore",
+      "WARNING",
+      "measured on the reference device. four of the five crash directories were refused, so a count of two is not a survey. the old probe discarded the refusals and reported SAFE"
+    ],
+    [
+      "UNMEASURED crash_files=0 but 5 crash director(ies) were denied",
+      "VERIFY",
+      "nothing readable at all, which is not evidence of a clean device"
     ]
   ],
   "Control Group Hierarchy and Version": [
@@ -488,14 +513,24 @@
   ],
   "Private Keys Exposed": [
     [
-      "",
+      "private_keys=0 enumeration_denied=0",
       "SAFE",
-      "v5.11.2: earlier version matched *.pem by name and flagged public certificates"
+      "the trees were fully walked and hold no private key"
     ],
     [
-      "/data/misc/keys/server.pem",
+      "private_keys=1 enumeration_denied=0",
       "CRITICAL",
-      "file whose contents matched a PRIVATE KEY header"
+      "a readable private key was found"
+    ],
+    [
+      "private_keys=1 enumeration_denied=1",
+      "CRITICAL",
+      "a partial denial must not hide a key that was actually found"
+    ],
+    [
+      "UNMEASURED private_keys=0 but 132 path(s) were denied during the walk",
+      "VERIFY",
+      "measured on an Android 13 shell: 132 paths refused, so the old empty_is_safe form reported SAFE having searched almost nothing"
     ]
   ],
   "Data Partition Encryption Check": [
@@ -580,14 +615,19 @@
   ],
   "Vehicle Control Permissions": [
     [
-      "",
+      "no_vehicle_control_permissions",
       "SAFE",
-      "real device. The earlier grep matched the CAR_SPEED permission declaration published by Google Play services on every phone, rather than a package holding it"
+      "dumpsys package answered and no package declares a vehicle control permission"
     ],
     [
       "Package [com.example.fleet]",
       "CRITICAL",
-      "a package actually holds a vehicle control permission"
+      "a package declares a vehicle control permission"
+    ],
+    [
+      "UNMEASURED dumpsys package did not answer",
+      "VERIFY",
+      "the package service was unreachable, so nothing was established"
     ]
   ],
   "Stack Canary - surfaceflinger": [
@@ -605,6 +645,944 @@
       "0",
       "CRITICAL",
       "binary readable and genuinely has no canary"
+    ]
+  ],
+  "Product Partition Writable": [
+    [
+      "product=ro",
+      "SAFE",
+      "/product mounted read-only"
+    ],
+    [
+      "product=absent",
+      "SAFE",
+      "/product is not a mount point on this layout"
+    ],
+    [
+      "product=rw rw,seclabel,relatime",
+      "CRITICAL",
+      "/product mounted writable"
+    ],
+    [
+      "UNMEASURED no mount table readable",
+      "VERIFY",
+      "no mount table, so nothing was established"
+    ]
+  ],
+  "ODM Partition Writable": [
+    [
+      "odm=ro",
+      "SAFE",
+      "/odm mounted read-only"
+    ],
+    [
+      "odm=absent",
+      "SAFE",
+      "/odm is not a mount point on this layout"
+    ],
+    [
+      "odm=rw rw,seclabel,relatime",
+      "CRITICAL",
+      "/odm mounted writable"
+    ],
+    [
+      "UNMEASURED no mount table readable",
+      "VERIFY",
+      "no mount table, so nothing was established"
+    ]
+  ],
+  "System_ext Partition Writable": [
+    [
+      "system_ext=ro",
+      "SAFE",
+      "/system_ext mounted read-only"
+    ],
+    [
+      "system_ext=absent",
+      "SAFE",
+      "/system_ext is not a mount point on this layout"
+    ],
+    [
+      "system_ext=rw rw,seclabel,relatime",
+      "CRITICAL",
+      "/system_ext mounted writable"
+    ],
+    [
+      "UNMEASURED no mount table readable",
+      "VERIFY",
+      "no mount table, so nothing was established"
+    ]
+  ],
+  "Vendor Partition Writable": [
+    [
+      "vendor=ro",
+      "SAFE",
+      "/vendor mounted read-only"
+    ],
+    [
+      "vendor=absent",
+      "SAFE",
+      "/vendor is not a mount point on this layout"
+    ],
+    [
+      "vendor=rw rw,seclabel,relatime",
+      "CRITICAL",
+      "/vendor mounted writable"
+    ],
+    [
+      "UNMEASURED no mount table readable",
+      "VERIFY",
+      "no mount table, so nothing was established"
+    ]
+  ],
+  "nosuid on /cache": [
+    [
+      "OK",
+      "SAFE",
+      "/cache carries nosuid"
+    ],
+    [
+      "NA",
+      "SAFE",
+      "/cache is not a mount point"
+    ],
+    [
+      "MISSING /cache lacks nosuid",
+      "CRITICAL",
+      "/cache mounted without nosuid"
+    ],
+    [
+      "UNMEASURED no mount table readable",
+      "VERIFY",
+      "no mount table, so nothing was established"
+    ]
+  ],
+  "nosuid on /data Partition": [
+    [
+      "1",
+      "SAFE",
+      "/data carries nosuid"
+    ],
+    [
+      "0",
+      "WARNING",
+      "/data mounted without nosuid"
+    ],
+    [
+      "UNMEASURED /data is not in the mount table",
+      "VERIFY",
+      "no /data entry, so nothing was established"
+    ],
+    [
+      "UNMEASURED no mount table readable",
+      "VERIFY",
+      "no mount table, so nothing was established"
+    ]
+  ],
+  "Bluetooth OBD Adapters": [
+    [
+      "no_obd_adapter_bonded",
+      "SAFE",
+      "bonded devices were listed and none is an OBD adapter"
+    ],
+    [
+      "obd_adapter_bonded ELM327 v1.5",
+      "WARNING",
+      "an OBD-II adapter is bonded"
+    ],
+    [
+      "UNMEASURED the bluetooth_manager dump has no Bonded devices block",
+      "VERIFY",
+      "the dump answered but publishes no bonded-device list"
+    ],
+    [
+      "UNMEASURED dumpsys bluetooth_manager did not answer",
+      "VERIFY",
+      "the service was unreachable"
+    ]
+  ],
+  "Exposed Profile: SAP (SIM Access)": [
+    [
+      "sap=not_enabled",
+      "SAFE",
+      "SapService is absent from Enabled Profile Services"
+    ],
+    [
+      "sap=enabled",
+      "CRITICAL",
+      "SapService is listed in Enabled Profile Services"
+    ],
+    [
+      "UNMEASURED the bluetooth_manager dump has no Enabled Profile Services block",
+      "VERIFY",
+      "the dump answered but publishes no profile-services block"
+    ]
+  ],
+  "MTK Engineering Mode (Debug Backdoor)": [
+    [
+      "not_mediatek platform=kalama hardware=unset",
+      "SAFE",
+      "Qualcomm silicon, check does not apply"
+    ],
+    [
+      "mediatek_no_mtk_nodes platform=mt6789",
+      "SAFE",
+      "MediaTek silicon with no /dev/mtk* nodes exposed"
+    ],
+    [
+      "mediatek_mtk_nodes platform=mt6xxx nodes=[/dev/mtk_mdp]",
+      "INFO",
+      "MediaTek silicon exposing /dev/mtk* nodes. ro.mediatek.platform is empty on Samsung MediaTek builds, so the old gate could not tell this was MediaTek at all. The result is INFO rather than a finding because level=verify is not a level bucketFromLevel knows, so it falls through to info"
+    ],
+    [
+      "UNMEASURED getprop did not answer, so the silicon was not established",
+      "VERIFY",
+      "no property service, so nothing was established"
+    ]
+  ],
+  "BLE MAC Randomization Status": [
+    [
+      "Enabled",
+      "SAFE",
+      "address rotation is on"
+    ],
+    [
+      "Disabled",
+      "CRITICAL",
+      "address rotation is explicitly off"
+    ],
+    [
+      "NOT_OBSERVABLE this build does not define bluetooth_address_rotation_enabled, so BLE address rotation was not established",
+      "VERIFY",
+      "settings get returned null, meaning the key does not exist on this build"
+    ]
+  ],
+  "Link Key Strength (128-bit)": [
+    [
+      "Key Length: 128 bits",
+      "SAFE",
+      "the dump reports a 128-bit link key"
+    ],
+    [
+      "Key Length: 64 bits",
+      "CRITICAL",
+      "a short link key is a real weakness"
+    ],
+    [
+      "NOT_OBSERVABLE this build publishes no Bluetooth key-length field in the bluetooth_manager dump",
+      "VERIFY",
+      "the field does not exist on this build, so no verdict is possible"
+    ]
+  ],
+  "SSH Service": [
+    [
+      "ssh_listeners=0",
+      "SAFE",
+      "netstat answered and nothing listens on 22"
+    ],
+    [
+      "ssh_listeners=1 [22]",
+      "WARNING",
+      "a listener on 22 was found"
+    ],
+    [
+      "UNMEASURED netstat produced no socket table",
+      "VERIFY",
+      "netstat absent or silent. The old form reported SAFE here, because its grep found nothing in an empty table and empty_is_safe passed the device"
+    ]
+  ],
+  "Listening on All Interfaces": [
+    [
+      "wildcard_listeners=0",
+      "SAFE",
+      "nothing is bound to a wildcard address"
+    ],
+    [
+      "wildcard_listeners=1 [8080]",
+      "WARNING",
+      "confirmed on device by binding a listener on 8080, which appeared as [::]:8080 and disappeared when closed"
+    ],
+    [
+      "UNMEASURED netstat produced no socket table",
+      "VERIFY",
+      "no table to read"
+    ]
+  ],
+  "Hardcoded Passwords in Config": [
+    [
+      "config_passwords=0 enumeration_denied=0",
+      "SAFE",
+      "the trees were fully walked and hold no match"
+    ],
+    [
+      "config_passwords=2 enumeration_denied=0",
+      "WARNING",
+      "two config files carry a password assignment"
+    ],
+    [
+      "UNMEASURED config_passwords=0 but 132 path(s) were denied during the walk",
+      "VERIFY",
+      "measured on an Android 13 shell: the walk was refused at 132 paths"
+    ],
+    [
+      "UNMEASURED config_passwords=0 find did not run: 1 diagnostic line(s)",
+      "VERIFY",
+      "find rejected its own arguments, so nothing was searched"
+    ]
+  ],
+  "Sensitive/Malicious Files (Recursive)": [
+    [
+      "suspicious_files=0 enumeration_denied=0",
+      "SAFE",
+      "the walk ran and matched nothing"
+    ],
+    [
+      "suspicious_files=1 enumeration_denied=0",
+      "WARNING",
+      "confirmed on device: one pre-existing file matched, and planting a second took the count to 2 then back to 1 when it was removed"
+    ],
+    [
+      "UNMEASURED suspicious_files=0 find did not run: 1 diagnostic line(s)",
+      "VERIFY",
+      "the shipped form used -iregex, which toybox rejects with `find: bad arg`, so this check never ran on Android"
+    ]
+  ],
+  "Backup-Enabled Apps (allowBackup)": [
+    [
+      "backup_enabled_apps=0 of 442 packages",
+      "SAFE",
+      "no third-party package allows backup"
+    ],
+    [
+      "backup_enabled_apps=57 of 442 packages",
+      "WARNING",
+      "measured on device. The shipped check grepped allowBackup=true, which occurs 0 times in the dump against 456 occurrences of ALLOW_BACKUP, so it could never match"
+    ],
+    [
+      "UNMEASURED dumpsys package did not answer",
+      "VERIFY",
+      "the service was unreachable"
+    ]
+  ],
+  "Third-party Shared UID Packages": [
+    [
+      "thirdparty_shared_uid=0 of 442 packages",
+      "SAFE",
+      "no third-party package shares a uid"
+    ],
+    [
+      "thirdparty_shared_uid=2 of 442 packages",
+      "WARNING",
+      "two third-party packages share a uid"
+    ],
+    [
+      "UNMEASURED dumpsys package answered but published no package block",
+      "VERIFY",
+      "the shipped check grepped 'SharedUser:', which occurs 0 times; the dump writes sharedUser=SharedUserSetting{...}"
+    ]
+  ],
+  "System Apps Signed with v1-only Signature Scheme": [
+    [
+      "v1_only_signed=0 of 440 signed packages",
+      "SAFE",
+      "nothing is signed with scheme v1 alone"
+    ],
+    [
+      "v1_only_signed=3 of 440 signed packages",
+      "WARNING",
+      "measured on device. The shipped check grepped for the literal 'v1', but the dump writes apkSigningVersion=1 and version:1, so it never matched"
+    ],
+    [
+      "UNMEASURED dumpsys package published no apkSigningVersion field",
+      "VERIFY",
+      "the dump answered but carries no signing version"
+    ]
+  ],
+  "Web Server Process": [
+    [
+      "web_server_processes=0 of 815 processes",
+      "SAFE",
+      "no web server is running"
+    ],
+    [
+      "web_server_processes=1 of 1 processes [nginx]",
+      "WARNING",
+      "a real nginx process"
+    ],
+    [
+      "web_server_processes=1 of 1 processes [httpd]",
+      "WARNING",
+      "a busybox httpd applet"
+    ],
+    [
+      "UNMEASURED the process listing has no header, so ps did not run",
+      "VERIFY",
+      "the shipped check grepped the whole line for short tokens, so the three letters 'boa' matched inside three unrelated process names on a stock phone: three false findings"
+    ]
+  ],
+  "Sensitive Data in Logs": [
+    [
+      "sensitive_log_lines=0 of 351787 lines",
+      "SAFE",
+      "measured on device after tightening. The shipped pattern counted 3373 of these same lines by matching a bare 'token' followed by any 8 characters, which is an app's TokenJobQueue chatter"
+    ],
+    [
+      "sensitive_log_lines=1 of 1 lines",
+      "WARNING",
+      "a planted access_token= line with a 33-character value, confirmed end to end on the device"
+    ],
+    [
+      "UNMEASURED logcat returned no lines, so the buffer was not read",
+      "VERIFY",
+      "no log buffer was read"
+    ]
+  ],
+  "Swap Partition Active": [
+    [
+      "swap_devices=0",
+      "SAFE",
+      "the file was read and lists no swap device"
+    ],
+    [
+      "swap_devices=/dev/block/zram0",
+      "WARNING",
+      "a swap device is active"
+    ],
+    [
+      "UNMEASURED swap_devices not determined: /proc/swaps is not readable by this shell",
+      "VERIFY",
+      "measured on an Android 13 shell: /proc/swaps is Permission denied, and the shipped check read it with 2>/dev/null so the empty result passed the device"
+    ],
+    [
+      "NOT_APPLICABLE /proc/swaps is absent from this kernel",
+      "VERIFY",
+      "a kernel built without swap. The wording avoids 'does not exist', which the engine's service-error list matches before NOT_APPLICABLE is considered"
+    ]
+  ],
+  "Network Services Exposed": [
+    [
+      "nonloopback_listeners=0",
+      "SAFE",
+      "no service listening on a routable address"
+    ],
+    [
+      "nonloopback_listeners=2 [22,8080]",
+      "CRITICAL",
+      "two services reachable off-device"
+    ],
+    [
+      "UNMEASURED netstat produced no socket table",
+      "VERIFY",
+      "netstat absent or refused, which must not read as no exposure"
+    ]
+  ],
+  "Open TCP Ports": [
+    [
+      "open_tcp_ports=0",
+      "SAFE",
+      "no TCP listener"
+    ],
+    [
+      "open_tcp_ports=1 [5555]",
+      "INFO",
+      "an inventory reports what it found rather than failing"
+    ],
+    [
+      "UNMEASURED netstat produced no socket table",
+      "VERIFY",
+      "an unreadable table is not an empty one"
+    ]
+  ],
+  "Open UDP Ports": [
+    [
+      "open_udp_ports=0",
+      "SAFE",
+      "no UDP socket"
+    ],
+    [
+      "open_udp_ports=4 [68,39227,546,5228]",
+      "INFO",
+      "the sockets a stock Android 13 phone actually holds: DHCP, DHCPv6 and GCM"
+    ],
+    [
+      "UNMEASURED netstat produced no socket table",
+      "VERIFY",
+      "an unreadable table is not an empty one"
+    ]
+  ],
+  "System CA Trust Store Overlaid by a Mount": [
+    [
+      "ca_store_overlays=0",
+      "SAFE",
+      "the store is backed by the partition image"
+    ],
+    [
+      "ca_store_overlays=1 [/system/etc/security/cacerts(tmpfs)]",
+      "CRITICAL",
+      "trust store replaced, which the per-certificate listings read straight through"
+    ],
+    [
+      "UNMEASURED no mount table readable",
+      "VERIFY",
+      "unreadable table must not pass"
+    ]
+  ],
+  "Mount Source Named by a Root Framework": [
+    [
+      "rootfw_mounts=0",
+      "SAFE",
+      "no framework-named mount source"
+    ],
+    [
+      "rootfw_mounts=9 [magisk]",
+      "CRITICAL",
+      "the overlays a framework cannot unmount without disabling itself"
+    ],
+    [
+      "UNMEASURED no mount table readable",
+      "VERIFY",
+      "unreadable table must not pass"
+    ]
+  ],
+  "nosuid on /dev": [
+    [
+      "OK",
+      "SAFE",
+      "the AOSP first-stage mount"
+    ],
+    [
+      "MISSING /dev lacks nosuid",
+      "CRITICAL",
+      "a setuid binary under /dev would escalate directly"
+    ],
+    [
+      "UNMEASURED /dev has no mount table entry",
+      "VERIFY",
+      "/dev is always mounted, so a missing row is unmeasured, never NA"
+    ],
+    [
+      "UNMEASURED no mount table readable",
+      "VERIFY",
+      "unreadable table must not pass"
+    ]
+  ],
+  "/dev Filesystem Type and Mode": [
+    [
+      "OK tmpfs mode=0755",
+      "SAFE",
+      "the AOSP first-stage mount"
+    ],
+    [
+      "MISMATCH mode-not-0755",
+      "WARNING",
+      "a wider mode lets an unprivileged process create entries beside the device nodes"
+    ],
+    [
+      "MISMATCH fstype=ext4",
+      "WARNING",
+      "a persistent filesystem over /dev survives reboot"
+    ],
+    [
+      "UNMEASURED no mount table readable",
+      "VERIFY",
+      "unreadable table must not pass"
+    ]
+  ],
+  "Path Inside a Firmware Partition Overlaid by a Writable Filesystem": [
+    [
+      "inpartition_overlays=0",
+      "SAFE",
+      "a stock table on any target: firmware paths served by the partition image"
+    ],
+    [
+      "inpartition_overlays=1 [/oem/etc/config]",
+      "CRITICAL",
+      "an IoT board carrying only /oem, which a phone-shaped partition list would have missed"
+    ],
+    [
+      "inpartition_overlays=1 [/vendor_dlkm/lib/modules]",
+      "CRITICAL",
+      "a POS or embedded layout using the dlkm partitions"
+    ],
+    [
+      "inpartition_overlays=1 [/system/lib64]",
+      "CRITICAL",
+      "a framework renamed to defeat a name match is still reported, because this keys on the overlay"
+    ],
+    [
+      "UNMEASURED no mount table readable",
+      "VERIFY",
+      "no mount table is not an absence of overlays"
+    ]
+  ],
+  "SUID Binaries": [
+    [
+      "suid_binaries=0 enumeration_denied=0 []",
+      "SAFE",
+      "clean walk, nothing denied: the only shape that may pass"
+    ],
+    [
+      "UNMEASURED suid_binaries=0 but 197 director(ies) denied during the walk",
+      "VERIFY",
+      "observed on the reference device. a walk that could not enter 197 directories is not evidence of absence"
+    ],
+    [
+      "suid_binaries=1 enumeration_denied=0 [/system/system_ext/bin/sneak ]",
+      "CRITICAL",
+      "AOSP ships no setuid binary, so one hit is a finding. this path is reachable only because the walk adds nested mounts as start points, -xdev having pruned it"
+    ],
+    [
+      "UNMEASURED suid_binaries=0 find did not run: find: bad arg",
+      "VERIFY",
+      "toybox rejected the expression, so nothing was searched"
+    ]
+  ],
+  "SGID Binaries Inventory": [
+    [
+      "sgid_binaries=0 enumeration_denied=0 []",
+      "SAFE",
+      "clean walk"
+    ],
+    [
+      "UNMEASURED sgid_binaries=0 but 197 director(ies) denied during the walk",
+      "VERIFY",
+      "observed on the reference device"
+    ],
+    [
+      "sgid_binaries=2 enumeration_denied=3 [/vendor/bin/a /oem/bin/b ]",
+      "WARNING",
+      "hits reported with the denial count alongside, so a partial walk is visible"
+    ]
+  ],
+  "World-Writable Executables On System Partitions": [
+    [
+      "ww_exec=0 enumeration_denied=0 []",
+      "SAFE",
+      "clean walk. the previous version emitted nothing here and leaned on empty_is_safe, which cannot tell this apart from a walk that never ran"
+    ],
+    [
+      "UNMEASURED ww_exec=0 but 197 director(ies) denied during the walk",
+      "VERIFY",
+      "observed on the reference device. previously this produced an empty stdout and was carried only by the engine probeFail path, with no count in the evidence"
+    ],
+    [
+      "ww_exec=1 enumeration_denied=0 [/vendor/bin/hooked ]",
+      "CRITICAL",
+      "a world-writable executable on a read-only firmware partition"
+    ]
+  ],
+  "Packages Without a v2 or Newer APK Signature": [
+    [
+      "v1_only=0 v2plus=320 unparsed=0 scanned=320",
+      "SAFE",
+      "every APK carries an APK Signing Block"
+    ],
+    [
+      "v1_only=1 v2plus=319 unparsed=0 scanned=320",
+      "WARNING",
+      "observed on the reference device once the priv-app directories were added. v1-only signing is a Janus (CVE-2017-13156) candidate"
+    ],
+    [
+      "UNMEASURED application directories are not readable from this shell",
+      "VERIFY",
+      "no APK located and the directories were denied"
+    ]
+  ],
+  "ADB Keys Present": [
+    [
+      "no_adb_key_files",
+      "SAFE",
+      "no authorized-key file on any of the searched paths"
+    ],
+    [
+      "UNMEASURED key paths exist but are unreadable: /data/misc/adb/adb_keys",
+      "VERIFY",
+      "observed on the reference device: the path exists but uid 2000 cannot read it"
+    ],
+    [
+      "authorized_key_files=[ /oem/etc/adb_keys] keys=1",
+      "WARNING",
+      "a vendor-shipped adb key under /oem, a path the list did not previously name"
+    ]
+  ],
+  "VINTF HAL Interface Versions": [
+    [
+      "vintf target_level=5 manifest_hals=96 runtime_hals=199 vndk=31 vendor_api=30 board_api=unset",
+      "INFO",
+      "observed on the reference device"
+    ],
+    [
+      "UNMEASURED no VINTF manifest readable, no vendor API level property and lshal silent",
+      "VERIFY",
+      "nothing to measure from, rather than a zero count"
+    ]
+  ],
+  "Privileged App Permission Allowlist": [
+    [
+      "allowlist_files=121 granted_permissions=2373",
+      "INFO",
+      "observed on the reference device across the full set of permission directories, including the system_ext, odm and oem paths AOSP SystemConfig reads"
+    ],
+    [
+      "allowlist_files=0 granted_permissions=0",
+      "INFO",
+      "no allowlist shipped"
+    ]
+  ],
+  "Serial Device Files Exposed": [
+    [
+      "serial_nodes=0 world_writable=0 group_writable=0 []",
+      "SAFE",
+      "no serial character device in any vendor naming family"
+    ],
+    [
+      "serial_nodes=14 world_writable=0 group_writable=12 [ /dev/ttyC_AT=660:radio:radio(g+w) /dev/ttyGS0=660:system:radio(g+w)]",
+      "SAFE",
+      "measured on the reference device. group-writable to radio or system is AOSP design and is reported as evidence, not scored. the old filter saw 2 of these 14 nodes"
+    ],
+    [
+      "serial_nodes=3 world_writable=1 group_writable=0 [ /dev/ttyMT0=666:root:root(o+w)]",
+      "CRITICAL",
+      "a world-writable UART is a debug console or AT channel any app can drive"
+    ],
+    [
+      "serial_nodes=2 world_writable=0 group_writable=0 []",
+      "SAFE",
+      "nodes present but root-only. presence is not the finding, which is why the old probe false-positived on /dev/ttyS0 at mode 600"
+    ],
+    [
+      "UNMEASURED serial_nodes=0 /dev is not listable",
+      "VERIFY",
+      "a refused enumeration is not evidence of absence"
+    ]
+  ],
+  "GPIO Sysfs Exposed": [
+    [
+      "gpio_sysfs_pins=0 interface=absent world_writable=0 []",
+      "SAFE",
+      "measured on the reference device. absent is normal from kernel 4.8 on, where the chardev ABI replaced sysfs GPIO"
+    ],
+    [
+      "gpio_sysfs_pins=2 interface=present nodes_checked=4 world_writable=4 group_writable=0 [ /sys/class/gpio/export=666:root:root(o+w) /sys/class/gpio/gpio17=777:root:root(o+w)]",
+      "CRITICAL",
+      "a writable export lets any app claim an arbitrary pin. verified against a synthetic tree on the reference device"
+    ],
+    [
+      "gpio_sysfs_pins=0 interface=present nodes_checked=2 world_writable=0 group_writable=0 []",
+      "SAFE",
+      "interface compiled in but root-only and nothing exported"
+    ],
+    [
+      "UNMEASURED gpio_sysfs_pins=0 /sys/class/gpio is present but not listable",
+      "VERIFY",
+      "present and unreadable is the state the old probe reported as clean"
+    ]
+  ],
+  "GPIO Character Device Exposed": [
+    [
+      "gpio_chardevs=1 world_writable=0 group_writable=0 []",
+      "SAFE",
+      "measured on the reference device: /dev/gpiochip0 at 600 root:root. the sysfs probe could not see this node at all"
+    ],
+    [
+      "gpio_chardevs=2 world_writable=1 group_writable=0 [ /dev/gpiochip1=666:root:root(o+w)]",
+      "CRITICAL",
+      "a writable gpiochip grants control of every line on that controller, reset and write-protect straps included"
+    ],
+    [
+      "UNMEASURED gpio_chardevs=0 /dev is not listable",
+      "VERIFY",
+      "a refused enumeration is not evidence of absence"
+    ]
+  ],
+  "I2C Bus Exposed": [
+    [
+      "i2c_nodes=0 world_writable=0 group_writable=0 []",
+      "SAFE",
+      "measured on the reference device: no I2C chardev"
+    ],
+    [
+      "i2c_nodes=4 world_writable=1 group_writable=0 [ /dev/i2c-3=666:root:root(o+w)]",
+      "CRITICAL",
+      "no AOSP configuration ships a world-writable I2C chardev, so one hit is a finding"
+    ],
+    [
+      "i2c_nodes=4 world_writable=0 group_writable=0 []",
+      "SAFE",
+      "buses present but root-only, which is the normal embedded configuration"
+    ],
+    [
+      "UNMEASURED i2c_nodes=0 /dev is not listable",
+      "VERIFY",
+      "a refused enumeration is not evidence of absence"
+    ]
+  ],
+  "SPI Bus Exposed": [
+    [
+      "spi_nodes=0 world_writable=0 group_writable=0 []",
+      "SAFE",
+      "measured on the reference device: no spidev node"
+    ],
+    [
+      "spi_nodes=2 world_writable=1 group_writable=1 [ /dev/spidev0.0=666:root:root(o+w) /dev/spidev1.0=660:system:system(g+w)]",
+      "CRITICAL",
+      "spidev commonly carries boot flash, secure elements and fingerprint sensors"
+    ],
+    [
+      "UNMEASURED spi_nodes=0 /dev is not listable",
+      "VERIFY",
+      "a refused enumeration is not evidence of absence"
+    ]
+  ],
+  "Android: count SELinux denials in dmesg (avc:)": [
+    [
+      "avc_dmesg=0 permissive_avc=0 lines=1842",
+      "INFO",
+      "kernel log read and genuinely clean. inventory, so INFO not SAFE"
+    ],
+    [
+      "avc_dmesg=37 permissive_avc=4 lines=1842",
+      "INFO",
+      "denials counted, four of them in a permissive domain"
+    ],
+    [
+      "UNMEASURED avc_dmesg=0 kernel log is not readable: dmesg: klogctl: Permission denied",
+      "VERIFY",
+      "measured on the reference device. dmesg needs CAP_SYSLOG, which uid 2000 does not hold. the old probe printed AVC_DMESG_COUNT=0 here"
+    ],
+    [
+      "UNMEASURED avc_dmesg=0 dmesg returned no lines",
+      "VERIFY",
+      "a kernel log that yields nothing at all is not a measurement of zero"
+    ]
+  ],
+  "Android: count SELinux denials in logcat (avc:)": [
+    [
+      "avc_logcat=0 permissive_avc=0 auditd_forwarding=default_true lines=30919",
+      "INFO",
+      "logd forwards audit and the buffer is clean"
+    ],
+    [
+      "avc_logcat=12 permissive_avc=0 auditd_forwarding=true lines=30919",
+      "INFO",
+      "denials present and forwarding confirmed on"
+    ],
+    [
+      "UNMEASURED avc_logcat=0 ro.logd.auditd=false so logd never constructs LogAudit and no AVC record reaches the main or events buffer; lines=30919",
+      "VERIFY",
+      "measured on the reference device. AOSP logd/main.cpp gates LogAudit on ro.logd.auditd, so a zero here is a property of the build, not of the device state"
+    ],
+    [
+      "UNMEASURED avc_logcat=0 logcat did not run",
+      "VERIFY",
+      "logcat refused, so no count can be taken"
+    ]
+  ],
+  "No per-domain permissive denials recorded in dmesg": [
+    [
+      "permissive_avc=0 lines=1842",
+      "SAFE",
+      "kernel log read, no permissive-domain denial recorded"
+    ],
+    [
+      "permissive_avc=6 lines=1842",
+      "WARNING",
+      "a domain is permissive, so its denials are logged and not enforced, whatever getenforce reports globally"
+    ],
+    [
+      "UNMEASURED permissive_avc=0 kernel log is not readable: dmesg: klogctl: Permission denied",
+      "VERIFY",
+      "measured on the reference device, and the reason this check reported SAFE on every user build. it was a false pass at warning level"
+    ]
+  ],
+  "No Individual Permissive Domains": [
+    [
+      "permissive_domains=0 basis=semanage",
+      "SAFE",
+      "policy enumerated and no permissive domain in it"
+    ],
+    [
+      "permissive_domains=3 basis=seinfo",
+      "WARNING",
+      "three domains run permissive in the loaded policy"
+    ],
+    [
+      "UNMEASURED permissive_domains=0 neither semanage nor seinfo is present, so the permissive domains in the loaded policy cannot be enumerated from an unprivileged shell",
+      "VERIFY",
+      "the honest answer on Android, where neither tool ships. the old probe fell through to `getprop | grep -i permissive`, which cannot see a policy domain and returned empty, so it printed CLEAN"
+    ]
+  ],
+  "SELinux Audit Records Are Forwarded to a Readable Log": [
+    [
+      "audit_forwarding=default_true main=default_true events=default_true dmesg=default_true",
+      "SAFE",
+      "nothing set, so logd applies its default of true and starts the audit listener"
+    ],
+    [
+      "audit_forwarding=true main=true events=true dmesg=true",
+      "SAFE",
+      "forwarding explicitly on"
+    ],
+    [
+      "audit_forwarding=false main=default_true events=default_true dmesg=default_true",
+      "WARNING",
+      "measured on the reference device. LogAudit is never constructed, so the main and events defaults of true never take effect and no AVC record reaches logcat"
+    ],
+    [
+      "UNMEASURED audit_forwarding=unknown getprop returned nothing for ro.build.version.sdk, so no property on this device can be read",
+      "VERIFY",
+      "an unset property and a property a denial hid are indistinguishable through getprop, so the probe checks a property every build sets"
+    ]
+  ],
+  "Process contexts available (ps -eZ)": [
+    [
+      "labelled_processes=795 of 795 distinct_domains=124",
+      "INFO",
+      "measured on the reference device. every process carries a context, across 124 domains. the old probe dumped 15 raw lines and counted nothing"
+    ],
+    [
+      "labelled_processes=0 of 212 distinct_domains=0",
+      "INFO",
+      "ps listed processes but none carry an SELinux label, so the kernel is not labelling"
+    ],
+    [
+      "UNMEASURED labelled_processes=0 ps -eZ produced no listing",
+      "VERIFY",
+      "no listing means no measurement"
+    ]
+  ],
+  "Current shell has an SELinux context (id -Z)": [
+    [
+      "shell_context=u:r:shell:s0",
+      "INFO",
+      "measured on the reference device"
+    ],
+    [
+      "shell_context=none selinuxfs=absent",
+      "INFO",
+      "no selinuxfs, so the absence of a context is consistent and not a failed read"
+    ],
+    [
+      "UNMEASURED shell_context=none selinuxfs is mounted but no context could be read for this shell",
+      "VERIFY",
+      "selinuxfs mounted yet neither id -Z nor /proc/self/attr/current answered, which is a failed read rather than an unlabelled shell"
+    ]
+  ],
+  "AVB/Verity Success in dmesg": [
+    [
+      "avb_dmesg_lines=3 lines=1842",
+      "SAFE",
+      "verified boot logged its success lines"
+    ],
+    [
+      "avb_dmesg_lines=0 lines=1842",
+      "INFO",
+      "kernel log read and no AVB line found, which on many builds is normal rather than a finding"
+    ],
+    [
+      "UNMEASURED avb_dmesg_lines=0 kernel log is not readable: dmesg: klogctl: Permission denied",
+      "VERIFY",
+      "measured on the reference device. the old probe printed a bare 0 here, which reads as absence of evidence rather than absence of access"
     ]
   ]
 }

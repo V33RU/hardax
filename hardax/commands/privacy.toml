@@ -309,12 +309,12 @@ remediation = "Disable usage reporting in Settings > Privacy > Usage and diagnos
 [[checks]]
 category = "PRIVACY"
 label = "Sensitive Data in Logs"
-command = '''logcat -d 2>/dev/null | grep -iE '(password|passwd|token|secret|credential|api[_-]?key)"?[[:space:]]*[:=][[:space:]]*"?[^[:space:]"'"'"',}]{8,}' | head -5'''
-safe_pattern = "^$"
+command = '''logcat -d 2>/dev/null | awk ' { n++; line=tolower($0) }  line ~ /(^|[^a-z])(password|passwd|client[_-]?secret|api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token)"?[[:space:]]*[:=]/ { if (match($0, /[:=][[:space:]]*"?[A-Za-z0-9+\/=_-]{16,}/)) c++ }  END{ if(n+0==0){print "UNMEASURED logcat returned no lines, so the buffer was not read"; exit} print "sensitive_log_lines=" c+0 " of " n+0 " lines" }''''
+safe_pattern = '''^sensitive_log_lines=0 '''
 level = "warning"
 description = "Sensitive data found in system logs"
 remediation = "Clear logs with 'logcat -c' and fix apps that log sensitive data in plaintext."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "PRIVACY"

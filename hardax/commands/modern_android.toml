@@ -18,12 +18,12 @@ empty_is_safe = false
 id = "MOD-A13-MEDIA-PERMS-001"
 category = "MODERN_ANDROID"
 label = "Granular Media Permissions Granted (READ_MEDIA_*)"
-command = '''SDK=$(getprop ro.build.version.sdk 2>/dev/null); if [ -z "$SDK" ] || [ "$SDK" -lt 33 ] 2>/dev/null; then echo "PRE_A13_SDK_$SDK"; else pm list packages -3 2>/dev/null | sed 's/package://' | while read pkg; do D=$(dumpsys package "$pkg" 2>/dev/null | grep 'granted=true'); for P in android.permission.READ_MEDIA_IMAGES android.permission.READ_MEDIA_VIDEO android.permission.READ_MEDIA_AUDIO; do if printf '%s\n' "$D" | grep -q "$P"; then echo "$pkg $P"; fi; done; done | head -20; fi'''
-safe_pattern = "^(PRE_A13_SDK_|$)"
+command = '''SDK=$(getprop ro.build.version.sdk 2>/dev/null); if [ -z "$SDK" ]; then echo "UNMEASURED getprop did not answer"; exit 0; fi; if [ "$SDK" -lt 33 ] 2>/dev/null; then echo "PRE_A13_SDK_$SDK"; exit 0; fi; dumpsys package 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{dead=1; exit} /^Packages:/{sec=1; next}  /^(Hidden system packages:|Shared users:|Queries:)/{sec=0}  sec && /^  Package \[/{pkg=$0; sub(/^  Package \[/,"",pkg); sub(/\].*/,"",pkg); n++; tp=0; next}  sec && /^    codePath=\/data\/app/{tp=1}  sec && tp && /android\.permission\.READ_MEDIA_(IMAGES|VIDEO|AUDIO): granted=true/{ if(!seen[pkg]){seen[pkg]=1; c++; if(c<=10) l=l pkg ","} }  END{ if(dead||NR==0){print "UNMEASURED dumpsys package did not answer"; exit} if(n+0==0){print "UNMEASURED dumpsys package published no package block"; exit} sub(/,$/,"",l); print "granular_media_grants=" c+0 " of " n+0 " packages" (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^(PRE_A13_SDK_|granular_media_grants=0 )'''
 level = "warning"
 description = "On Android 13+ the legacy READ_EXTERNAL_STORAGE permission was split into READ_MEDIA_IMAGES, READ_MEDIA_VIDEO and READ_MEDIA_AUDIO. Enumerates every third-party app that has been granted any of these granular media permissions. On a kiosk, POS or medical device the result should usually be empty - the audit lets the operator confirm only intentional apps see the user media library."
 remediation = "Revoke READ_MEDIA_IMAGES/VIDEO/AUDIO from apps that do not need direct gallery access: 'pm revoke <pkg> android.permission.READ_MEDIA_IMAGES'. Encourage apps to use the system Photo Picker instead."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 id = "MOD-A13-POST-NOTIF-001"
@@ -40,12 +40,12 @@ empty_is_safe = false
 id = "MOD-A14-FGS-TYPE-001"
 category = "MODERN_ANDROID"
 label = "Foreground Service Type Declared (Android 14+)"
-command = '''SDK=$(getprop ro.build.version.sdk 2>/dev/null); if [ -z "$SDK" ] || [ "$SDK" -lt 34 ] 2>/dev/null; then echo "PRE_A14_SDK_$SDK"; else dumpsys activity services 2>/dev/null | grep -E 'ServiceRecord|foregroundServiceType' | grep -B1 'foregroundServiceType=0' | grep ServiceRecord | head -10; fi'''
-safe_pattern = "^(PRE_A14_SDK_|$)"
+command = '''SDK=$(getprop ro.build.version.sdk 2>/dev/null); if [ -z "$SDK" ]; then echo "UNMEASURED getprop did not answer"; exit 0; fi; if [ "$SDK" -lt 34 ] 2>/dev/null; then echo "PRE_A14_SDK_$SDK"; exit 0; fi; dumpsys activity services 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{dead=1; exit} /ServiceRecord\{/{svc=$0; n++}  /foregroundServiceType=0([^0-9]|$)/{ if(svc!="" && !seen[svc]){seen[svc]=1; c++} }  END{ if(dead||NR==0){print "UNMEASURED dumpsys activity services did not answer"; exit} if(n+0==0){print "no_service_records"; exit} print "untyped_foreground_services=" c+0 " of " n+0 " service records" }''''
+safe_pattern = '''^(PRE_A14_SDK_|no_service_records|untyped_foreground_services=0 )'''
 level = "warning"
 description = "Android 14 (API 34) requires every foreground service to declare a foregroundServiceType (camera, microphone, location, dataSync, mediaPlayback, etc). A running FGS with type 0 on an A14+ build indicates either a legacy app targeting an old SDK that has been allowed to skip the requirement, or a service that worked around the new declaration rule. Either case is worth investigating because untyped FGS bypass the per-type runtime-permission gating Android 14 enforces."
 remediation = "Identify the offending app (ServiceRecord shows package/class) and update it to target SDK 34+ and declare the correct foregroundServiceType in its manifest. Remove apps that cannot be updated and rely on untyped foreground services."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 id = "MOD-A15-THEFT-LOCK-001"
@@ -101,12 +101,12 @@ binder_optional = true
 id = "MOD-A17-LOCAL-NET-001"
 category = "MODERN_ANDROID"
 label = "Local Network Access Permission Grants (Android 17+)"
-command = '''SDK=$(getprop ro.build.version.sdk 2>/dev/null); if [ -z "$SDK" ] || [ "$SDK" -lt 37 ] 2>/dev/null; then echo "PRE_A17_SDK_$SDK"; else pm list packages -3 2>/dev/null | sed 's/package://' | while read pkg; do if dumpsys package "$pkg" 2>/dev/null | grep -E 'granted=true' | grep -q 'android.permission.ACCESS_LOCAL_NETWORK'; then echo "$pkg"; fi; done | head -20; fi'''
-safe_pattern = "^(PRE_A17_SDK_|$)"
+command = '''SDK=$(getprop ro.build.version.sdk 2>/dev/null); if [ -z "$SDK" ]; then echo "UNMEASURED getprop did not answer"; exit 0; fi; if [ "$SDK" -lt 37 ] 2>/dev/null; then echo "PRE_A17_SDK_$SDK"; exit 0; fi; dumpsys package 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{dead=1; exit} /^Packages:/{sec=1; next}  /^(Hidden system packages:|Shared users:|Queries:)/{sec=0}  sec && /^  Package \[/{pkg=$0; sub(/^  Package \[/,"",pkg); sub(/\].*/,"",pkg); n++; tp=0; next}  sec && /^    codePath=\/data\/app/{tp=1}  sec && tp && /android\.permission\.ACCESS_LOCAL_NETWORK: granted=true/{ if(!seen[pkg]){seen[pkg]=1; c++; if(c<=10) l=l pkg ","} }  END{ if(dead||NR==0){print "UNMEASURED dumpsys package did not answer"; exit} if(n+0==0){print "UNMEASURED dumpsys package published no package block"; exit} sub(/,$/,"",l); print "local_network_grants=" c+0 " of " n+0 " packages" (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^(PRE_A17_SDK_|local_network_grants=0 )'''
 level = "warning"
 description = "Android 17 (API 37) introduced the ACCESS_LOCAL_NETWORK runtime permission (NEARBY_DEVICES group). Apps must hold it to reach the local network - LAN device discovery and direct socket connections to other hosts on the same network. This enumerates every third-party app granted it. On a POS, kiosk, medical or IoT deployment only the operator/integration app should reach the LAN; unexpected grants widen the local attack surface and can enable lateral movement or data exfiltration to other devices on the network. Empty output on A17+ means no third-party app holds it (SAFE). Pre-A17 builds report PRE_A17_SDK_<n>."
 remediation = "Revoke from apps that do not need LAN access: 'pm revoke <pkg> android.permission.ACCESS_LOCAL_NETWORK'. Prefer the system-mediated device pickers where possible, and review remaining grants against the approved app list."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 id = "MOD-A15-PRIVATE-SPACE-001"

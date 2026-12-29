@@ -6,12 +6,12 @@
 [[checks]]
 category = "DEVICE_MANAGEMENT"
 label = "Guest Account Exists"
-command = "pm list users 2>/dev/null | grep -i guest"
-safe_pattern = "^$"
+command = '''U=$(pm list users 2>/dev/null | grep -c "UserInfo"); [ -z "$U" ] && U=0; if [ "$U" = "0" ]; then echo "UNMEASURED pm list users returned no user records"; exit 0; fi; G=$(pm list users 2>/dev/null | grep -ci "guest"); [ -z "$G" ] && G=0; echo "guest_users=$G of $U users"'''
+safe_pattern = '''^guest_users=0 '''
 level = "warning"
 description = "Guest account may bypass security"
 remediation = "Remove the guest account via Settings - System - Multiple Users or run 'pm remove-user <guest-id>'."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "DEVICE_MANAGEMENT"

@@ -13,7 +13,16 @@ import pytest
 
 from conftest import load_all_checks
 
+# Levels whose checks are meant to be able to fail. An info-level inventory is
+# not in the list on purpose: it reports what it found and has no failing
+# verdict to reach, so an always-match pattern is correct there.
 FAILABLE = ("critical", "high", "warning", "medium")
+
+#: Levels whose output a reader takes for a measurement. Wider than FAILABLE,
+#: because "0 open ports" from a probe that could not look is wrong whatever
+#: the level, while an always-match pattern on the same check is not. Only the
+#: no-evidence invariant uses this; the rest key on FAILABLE.
+EVIDENCE_LEVELS = FAILABLE + ("low", "info", "verify")
 
 # safe_patterns that match any non-empty output. Legitimate on an evidence
 # collector (info / verify), a bug on a check that is supposed to fail.
@@ -511,7 +520,7 @@ def _declares_unmeasured(cmd):
 
 
 def _has_shape(c):
-    return (c["level"] in FAILABLE + ("low",)
+    return (c["level"] in EVIDENCE_LEVELS
             and accepts_empty_output(c)
             and not _declares_unmeasured(c["command"])
             and _suppresses_stderr(c["command"]))
@@ -540,76 +549,32 @@ def _has_shape(c):
 # property, because getprop prints nothing and exits 0 either way. That is a
 # platform limit, not a backlog item.
 EMPTY_IS_SECURE_BACKLOG = frozenset([
-    ("adb_security.toml", "USB Debugging User Notification (persist.adb.notify)"),
-    ("apps.toml", "Apps Not From Play Store"),
-    ("apps.toml", "Apps Requesting QUERY_ALL_PACKAGES"),
-    ("apps.toml", "Apps Requesting REQUEST_INSTALL_PACKAGES"),
-    ("apps.toml", "Backup-Enabled Apps (allowBackup)"),
-    ("apps.toml", "Debuggable Apps (Strict)"),
-    ("apps.toml", "Overlay Permission (SYSTEM_ALERT_WINDOW)"),
-    ("apps.toml", "System Apps Signed with v1-only Signature Scheme"),
-    ("apps.toml", "Third-party Shared UID Packages"),
-    ("apps.toml", "Unapproved APKs in /data/local/tmp"),
-    ("apps.toml", "Web Server Process"),
-    ("apps.toml", "Xposed Framework"),
-    ("automotive.toml", "Bluetooth OBD Adapters"),
-    ("automotive.toml", "OBD-II Service Running"),
-    ("automotive.toml", "Third-Party OBD Apps"),
-    ("boot_security.toml", "Boot Mode Status"),
-    ("certificate_audit.toml", "Global Proxy Host"),
-    ("cryptography.toml", "API Keys in Files"),
-    ("cryptography.toml", "Credential Strings in Local Databases"),
-    ("cryptography.toml", "Default Credential Files"),
-    ("cryptography.toml", "Hardcoded Passwords in Config"),
-    ("cryptography.toml", "Hardcoded URLs with Credentials"),
-    ("cryptography.toml", "Private Keys Exposed"),
-    ("cve_indicators.toml", "Qualcomm msm_perf / perf Privilege Escalation (CVE-2019-10567)"),
-    ("cve_indicators.toml", "WebView Debugging Enabled (debug.webview)"),
-    ("device_management.toml", "Guest Account Exists"),
-    ("input.toml", "Enabled IMEs Holding INTERNET Permission"),
-    ("input.toml", "No 3rd party keyboards installed"),
-    ("malware.toml", "APatch Root Framework"),
-    ("malware.toml", "KernelSU Root Framework"),
-    ("malware.toml", "Sensitive/Malicious Files (Recursive)"),
-    ("medical.toml", "IEEE 11073 PHD Bluetooth Pairing Mode"),
-    ("medical.toml", "Log Files with PHI Risk"),
-    ("medical.toml", "Unencrypted PHI Indicators"),
-    ("modern_android.toml", "Foreground Service Type Declared (Android 14+)"),
-    ("modern_android.toml", "Granular Media Permissions Granted (READ_MEDIA_*)"),
-    ("modern_android.toml", "Local Network Access Permission Grants (Android 17+)"),
-    ("network.toml", "AWS SDK/Config"),
-    ("network.toml", "Active External Connections (ESTABLISHED)"),
-    ("network.toml", "Azure IoT Config"),
-    ("network.toml", "CoAP Service (5683/5684)"),
-    ("network.toml", "Common TCP Ports Exposed (IPv4)"),
-    ("network.toml", "Common TCP Ports Exposed (IPv6, Warning)"),
-    ("network.toml", "HTTP Server Running"),
-    ("network.toml", "High Port Listeners (3000+)"),
-    ("network.toml", "MQTT Broker (1883/8883)"),
-    ("network.toml", "Remote Management Ports"),
-    ("network.toml", "SSH Service"),
-    ("network.toml", "UDP Ports 123, 161, 162, 5353 Open (IPv4)"),
-    ("network.toml", "UDP Ports 123, 161, 162, 5353 Open (IPv6)"),
-    ("network.toml", "UPnP Service (1900)"),
-    ("nfc_security.toml", "NFC Tag Write Protection Default"),
-    ("partition.toml", "Persist Partition Writable"),
-    ("partition.toml", "Sideloading Partition (ota_package)"),
-    ("pos_security.toml", "Clipboard Manager Apps"),
-    ("pos_security.toml", "Dangerous Permission - CAMERA"),
-    ("pos_security.toml", "Log Files with Card Patterns"),
-    ("pos_security.toml", "PAN Data in SQLite Databases"),
-    ("privacy.toml", "Sensitive Data in Logs"),
-    ("storage.toml", "Swap Partition Active"),
-    ("system.toml", "Emulator Detection (QEMU)"),
-    ("system.toml", "High CPU Usage Processes"),
-    ("system.toml", "KASLR (Kernel Address Space Layout Randomization)"),
-    ("system.toml", "Listening on All Interfaces"),
-    ("system.toml", "Manufacturer Default Unchanged"),
-    ("system.toml", "Third-Party App Stores"),
-    ("system.toml", "Unusual Files in /sdcard/"),
-    ("system.toml", "Virtual Hardware Detection"),
-    ("system.toml", "Wi-Fi Direct Disabled (WFD)"),
-    ("usb_security.toml", "Kernel Console Enabled"),
+    # Exposed by widening FAILABLE to info and verify. Same shape, same
+    # remedy, lower severity: each reports a count or an inventory that a
+    # reader takes for a measurement.
+    ("apps.toml", "Apps Installed Last 7 Days"),
+    ("boot_security.toml", "app_process Filesystem Attributes"),
+    ("boot_security.toml", "dm-verity Managed Error-Mode Policy"),
+    ("certificate_audit.toml", "System CA Certificate List (/apex/com.android.conscrypt/cacerts/)"),
+    ("certificate_audit.toml", "System CA Certificate List (/apex/com.android.conscrypt/etc/security/cacerts/)"),
+    ("certificate_audit.toml", "System CA Certificate List (/product/etc/security/cacerts/)"),
+    ("certificate_audit.toml", "System CA Certificate List (/system/etc/security/cacerts/)"),
+    ("certificate_audit.toml", "System CA Certificate List (/system/etc/security/cacerts_google/)"),
+    ("certificate_audit.toml", "System CA Certificate List (/vendor/etc/security/cacerts/)"),
+    ("cve_indicators.toml", "Mali GPU Driver (CVE-2023-26083 / CVE-2022-46891)"),
+    ("cve_indicators.toml", "Vulnerable Kernel Modules Loaded"),
+    ("input.toml", "Physical Keyboard Layout Overrides"),
+    ("medical.toml", "Cardiac Implant / Pacemaker Telemetry App"),
+    ("medical.toml", "Insulin Pump / CGM BLE Bonding Required"),
+    ("network.toml", "All Network Connections (Root)"),
+    ("pos_security.toml", "Debug Log Level"),
+    ("pos_security.toml", "Keymaster HAL Version"),
+    ("pos_security.toml", "Logcat Buffer Size"),
+    ("pos_security.toml", "POS Vendor Properties"),
+    ("pos_security.toml", "Payment App Permissions"),
+    ("pos_security.toml", "Secure Element HAL"),
+    ("privacy.toml", "Location Data Stored"),
+    ("storage.toml", "Hidden or Extra Partitions"),
 ])
 
 
@@ -655,3 +620,426 @@ def test_the_backlog_has_no_stale_entries():
         "%d backlog entry(ies) no longer have the shape. Remove them from "
         "EMPTY_IS_SECURE_BACKLOG so the count stays honest:\n%s"
         % (len(stale), "\n".join("  %s / %s" % e for e in stale)))
+
+
+# ----------------------------------------------------------------------------
+# Re-emitting a captured dump
+# ----------------------------------------------------------------------------
+
+#: Commands whose output can be far larger than a shell argument may be. The
+#: mount table on a phone with per-app storage bind mounts measured 1,914
+#: entries and 214 KB; `dumpsys package` measured 104,246 lines. `find` is in
+#: the list because a walk that is NOT refused returns every match: the
+#: reference device hid that, since its shell could not read most of the
+#: trees, so the walk-based checks stayed small there by accident.
+LARGE_SOURCE = (
+    r"(?:timeout\s+\d+\s+)?(?:dumpsys\b|pm\s+list\s+packages\b|logcat\b|"
+    r"cat\s+/proc/mounts\b|mount\s+2|service\s+list\b|find\b|"
+    r"(?:zcat|gzip\s+-dc)\s+/proc/config\.gz)"
+)
+
+
+def _recaptured_large_sources(cmd):
+    """Variables that hold an unbounded large source and go back to printf.
+
+    A substitution that pipes through `head -N` or `tail -N` is excluded: the
+    capture is bounded by N lines there, so it cannot grow past a shell
+    argument however large the source is."""
+    held = set()
+    for m in re.finditer(r"([A-Za-z_][A-Za-z0-9_]*)=\$\(\s*" + LARGE_SOURCE, cmd):
+        depth, i = 1, m.end()
+        while i < len(cmd) and depth:
+            if cmd.startswith("$(", i):
+                depth += 1
+                i += 1
+            elif cmd[i] == ")":
+                depth -= 1
+            i += 1
+        if not re.search(r"\|\s*(?:head|tail)\s+-", cmd[m.end():i]):
+            held.add(m.group(1))
+    emitted = set(re.findall(r"printf\s+'%s\\?n?'\s+\"\$([A-Za-z_][A-Za-z0-9_]*)\"", cmd))
+    return sorted(held & emitted)
+
+
+# Checks that still capture a large source into a shell variable and re-emit it
+# with printf. This list may only shrink. It is not an exemption: it is the
+# backlog, written down so the number is visible and so a NEW check cannot join
+# it.
+#
+# A check leaves the list by piping the source straight into its filter, so the
+# bytes never become an argument. The liveness guard that the capture used to
+# provide moves into the same pass:
+#
+#   awk 'NR<=5 && /Can.t find service|Failed transaction/{d=1; exit}
+#        ...filter...
+#        END{if (d || NR==0) print "UNMEASURED <service> did not answer"; else ...}'
+#
+# NR==0 is the discriminator: awk read nothing, so the probe did not run. That
+# is the same rule as EMPTY_IS_SECURE_BACKLOG, applied to a different cause.
+#
+# The entries below did not fail on the reference device because their source
+# is smaller than the mount table or the package dump. They are latent, not
+# measured broken: a device with more packages can still trip them.
+RECAPTURED_DUMP_BACKLOG = frozenset([
+    # Walks /dev/input, /dev/snd, /dev/graphics, /dev/dma_heap and
+    # /dev/bus/usb one directory at a time, so each capture holds one
+    # directory. Measured on the reference device: 901 bytes for the largest
+    # (/dev/snd, 49 entries). Bounded by what the kernel exposes under /dev
+    # rather than by a head, which is why it is filed and not rewritten.
+    ("kernel_drivers.toml", "AOSP Device Node Mode Baseline"),
+    ("apps.toml", "Package Rollback and Downgrade Protection"),
+    ("attestation.toml", "Remote Key Provisioning (Attestation Key Certification)"),
+    ("certificate_audit.toml", "Certificate Pinning Bypass Apps"),
+    ("cis_benchmark.toml", "CIS 1.16 - Device Admin Apps (Remote Wipe)"),
+    ("device_management.toml", "Sync Accounts"),
+    ("forensic_indicators.toml", "ANR Events Count"),
+    ("forensic_indicators.toml", "Active VoIP Telecom Calls"),
+    ("forensic_indicators.toml", "Active Window Overlays"),
+    ("forensic_indicators.toml", "Corporate MDM Accounts"),
+    ("forensic_indicators.toml", "Data Usage Anomaly Check"),
+    ("forensic_indicators.toml", "Email Accounts Count"),
+    ("forensic_indicators.toml", "Kernel Panic History"),
+    ("forensic_indicators.toml", "Non-Standard System Services"),
+    ("forensic_indicators.toml", "Recent System Crashes"),
+    ("forensic_indicators.toml", "Suspicious Logcat Keywords"),
+    ("forensic_indicators.toml", "System Services Total Count"),
+    ("forensic_indicators.toml", "Work Profile Present"),
+    ("malware.toml", "PixPirate Banking Trojan Packages"),
+    ("malware.toml", "Root Cloaking Apps"),
+    ("malware.toml", "Root Management Apps (SuperSU)"),
+    ("malware.toml", "Xposed/LSPosed Modules"),
+    ("mdm_policy.toml", "Managed Device State (Device/Profile Owner)"),
+    ("medical.toml", "Health Connect Data Store Present"),
+    ("pos_security.toml", "Payment Apps Installed"),
+    ("system.toml", "Installed Package Count"),
+    ("system.toml", "Installed Package Version Inventory"),
+    ("system.toml", "Registered Binder Service Inventory"),
+    ("system.toml", "System Packages Total Count"),
+    ("system.toml", "User-installed Apps"),
+])
+
+
+def test_a_large_dump_is_not_captured_and_re_emitted():
+    """A check must not hand a whole dump back to printf as an argument.
+
+    Found by auditing a real Android 13 phone: 35 checks wrote
+    "/system/bin/sh: /system/bin/printf: Argument list too long" to stderr and
+    nothing to stdout. Twelve of them were critical-level and reported SAFE,
+    because an empty stdout matched safe_pattern "^$" or satisfied
+    empty_is_safe. Among them were Writable System Partition and the Product,
+    ODM, System_ext and Vendor partition checks: a device could have had any of
+    those partitions mounted rw and every one of them would still have passed.
+
+    The cause is not permissions and not the device. The mount table on that
+    phone was 1,914 entries because Android bind-mounts per-app storage, and
+    Android's sh refuses a single argument that large. Capturing the table to
+    prove the probe ran is what broke the probe.
+    """
+    offenders = []
+    for c in load_all_checks():
+        if (c["_file"], c["label"]) in RECAPTURED_DUMP_BACKLOG:
+            continue
+        held = _recaptured_large_sources(c["command"])
+        if held:
+            offenders.append("  %s [%s] %s -> $%s"
+                             % (c["_file"], c["level"], c["label"], ", $".join(held)))
+    assert not offenders, (
+        "%d check(s) capture a large source into a shell variable and re-emit "
+        "it with printf. On a real device that fails with 'Argument list too "
+        "long', stdout is empty, and an empty-is-safe verdict passes the "
+        "device.\nPipe the source straight into the filter and move the "
+        "liveness guard into the same pass (see the comment above "
+        "RECAPTURED_DUMP_BACKLOG):\n\n%s" % (len(offenders), "\n".join(offenders)))
+
+
+def test_the_recaptured_dump_backlog_has_no_stale_entries():
+    """Converting a check must remove it from the backlog."""
+    live = {(c["_file"], c["label"]) for c in load_all_checks()
+            if _recaptured_large_sources(c["command"])}
+    stale = sorted(RECAPTURED_DUMP_BACKLOG - live)
+    assert not stale, (
+        "%d backlog entry(ies) no longer match the defect shape. Remove them "
+        "so the list keeps shrinking:\n%s"
+        % (len(stale), "\n".join("  %s [%s]" % e for e in stale)))
+
+
+#: find predicates Android's find does not implement. Measured against toybox
+#: 0.8.6-android: `-uid 0` and `-gid 0` both answer `find: bad arg '0'` and the
+#: walk never runs. `-user` and `-group` are the spellings it accepts, and
+#: `-perm`, `-newer`, `-size`, `-empty`, `-nouser`, `-name` and `-iname` all
+#: parse. `-regex` and `-iregex` are rejected the same way, which is how
+#: `Sensitive/Malicious Files (Recursive)` came to never run either.
+TOYBOX_REJECTS = ("-uid", "-gid", "-regex", "-iregex")
+
+
+def test_find_uses_predicates_toybox_accepts():
+    """A find predicate Android rejects makes the whole walk a no-op.
+
+    `Orphaned Files in /data` shipped `find /data -maxdepth 3 -type f -uid 0
+    ! -user system`. Android's find answers `find: bad arg '0'` and exits, so
+    the walk never ran on any device using toybox, and the check reported
+    orphaned=0, read as clean, from a command that failed to parse. Nothing
+    caught it because the failure went to stderr and the empty stdout matched.
+    """
+    offenders = []
+    for c in load_all_checks():
+        for pred in TOYBOX_REJECTS:
+            if re.search(r"find\b[^|;]*\s" + re.escape(pred) + r"\s", c["command"]):
+                offenders.append("  %s [%s] %s uses %s"
+                                 % (c["_file"], c["level"], c["label"], pred))
+    assert not offenders, (
+        "%d check(s) pass a predicate Android's find rejects with \"bad arg\", "
+        "which makes the walk a no-op whose empty output reads as clean. Use "
+        "-user/-group instead of -uid/-gid:\n%s"
+        % (len(offenders), "\n".join(offenders)))
+
+
+#: Pipeline stages applyFilters() re-implements in Python. Everything else in a
+#: netstat/ss pipeline is silently discarded, and the raw tool output is
+#: returned in its place.
+EMULATED_STAGES = ("grep", "head", "tail")
+
+
+def _enters_net_executor(cmd):
+    """Mirror of executeWithFallback's own gate, in hardax/__init__.py.
+
+    isNetOrSs() matches "netstat" or a standalone "ss" anywhere in the command,
+    then splitAlternatives() keeps only blocks that begin with the tool itself.
+    A block that begins with "{" or any other wrapper is left alone, which is
+    how a check opts out."""
+    if not re.search(r"netstat|\bss\b", cmd, re.I):
+        return False
+    block = re.split(r"\n\s*\n+", cmd.strip())[0].strip()
+    block = re.sub(r"^\(\s*", "", block)
+    block = re.sub(r"^su\s+-c\s+(['\"])", "", block)
+    block = re.sub(r"^(?:/system/bin/|/bin/)?", "", block.strip())
+    return bool(re.match(r"(netstat|ss)\b", block, re.I))
+
+
+def test_network_checks_do_not_rely_on_a_dropped_pipeline_stage():
+    """A netstat/ss pipeline stage that is not grep, head or tail is discarded.
+
+    executeWithFallback splits the command at the first "|", runs the netstat
+    part on the device through a chain of candidates (su, then -p dropped, then
+    netstat swapped for ss), and re-applies the rest of the pipeline LOCALLY
+    with applyFilters(), which emulates only grep, head and tail. An awk, sed,
+    sort, cut, tr or wc stage is therefore dropped without a word and the raw
+    table is returned as the check's stdout.
+
+    Found by rewriting the 13 socket checks to filter in one awk pass: every
+    one reported its raw netstat table and scored WARNING, while the identical
+    command run straight through `adb shell` answered correctly. A check opts
+    out by wrapping the tool so the block does not begin with it, as in
+    `{ netstat -an 2>/dev/null; } | awk '...'`.
+
+    The pipe split uses hardax's own splitUnquotedPipes so that a "|" inside a
+    regex alternation such as :(53|80) is not mistaken for a pipeline stage.
+    """
+    import hardax
+
+    offenders = []
+    for c in load_all_checks():
+        cmd = c["command"]
+        if not _enters_net_executor(cmd):
+            continue
+        parts = hardax.splitUnquotedPipes(cmd, limit=1)
+        if len(parts) < 2:
+            continue
+        for stage in hardax.splitUnquotedPipes(parts[1]):
+            words = stage.strip().split()
+            if not words:
+                continue
+            tool = words[0].rsplit("/", 1)[-1]
+            if tool not in EMULATED_STAGES:
+                offenders.append("  %s [%s] %s -> stage %r is dropped"
+                                 % (c["_file"], c["level"], c["label"], tool))
+                break
+    assert not offenders, (
+        "%d network check(s) pipe into a stage applyFilters() cannot emulate, "
+        "so it is discarded and the raw table becomes the verdict. Wrap the "
+        "tool to opt out of the fallback executor, e.g. "
+        "`{ netstat -an 2>/dev/null; } | awk ...`:\n%s"
+        % (len(offenders), "\n".join(offenders)))
+
+
+# Every Android firmware partition. A check that enumerates paths across
+# several of these is making a claim about where platform content lives, and
+# that claim has to hold on an OEM IoT board, a POS terminal and a head unit,
+# not only on a phone. A partial list is how a critical check goes blind: the
+# su binary on the bench device sits in /system_ext/bin, which the shared
+# executable-directory list did not name.
+FIRMWARE_PARTITIONS = (
+    "system", "system_ext", "vendor", "product", "odm", "oem",
+    "vendor_dlkm", "system_dlkm", "odm_dlkm",
+)
+
+# Checks that enumerate a deliberate subset. Each entry names exactly which
+# partitions are out of scope and why, so the test still fails if a different
+# partition is dropped later. Each reason names where AOSP itself puts the
+# content, so a wrong entry is falsifiable against the platform source rather
+# than against a hunch. A new check may not join this list without a reason of
+# the same kind.
+DLKM = frozenset({"vendor_dlkm", "system_dlkm", "odm_dlkm"})
+NO_MODULE_PATH = frozenset({"product", "oem", "system_ext"})
+
+PARTITION_SCOPE = {
+    # The dlkm images carry kernel modules only. They have no bin, app or etc
+    # directory, so an executable, APK or config walk has nothing to find.
+    ("adb_security.toml", "ADB Keys Present"):
+        (DLKM, "dlkm images hold modules, not etc"),
+    ("adb_security.toml", "System Debug Binaries"):
+        (DLKM, "dlkm images hold modules, not bin"),
+    ("apps.toml", "Privileged App Permission Allowlist"):
+        (DLKM, "dlkm images hold modules, not etc"),
+    ("apps.toml", "Packages Without a v2 or Newer APK Signature"):
+        (DLKM, "dlkm images hold modules, not app"),
+    ("boot_security.toml", "Firmware Flashing Tools Present on the Running System"):
+        (DLKM, "dlkm images hold modules, not bin"),
+    ("malware.toml", "Renamed su Binary (su variants) and Their Permissions"):
+        (DLKM, "dlkm images hold modules, not bin"),
+    ("malware.toml", "Factory, FTM and Diagnostic Test Binaries Present"):
+        (DLKM, "dlkm images hold modules, not bin"),
+    ("malware.toml", "Network and Exfiltration Binaries Present on Disk"):
+        (DLKM, "dlkm images hold modules, not bin"),
+    ("malware.toml", "On-Device Compiler or Interpreter Present"):
+        (DLKM, "dlkm images hold modules, not bin"),
+    # Kernel modules load from the system, vendor and odm partitions and the
+    # three dlkm images. AOSP defines no module path under product, oem or
+    # system_ext, so naming them would add paths that cannot exist.
+    ("kernel_drivers.toml", "Bridge Netfilter ebtables Target Surface"):
+        (NO_MODULE_PATH, "no module path under product, oem or system_ext"),
+    ("kernel_drivers.toml", "AF_ALG Crypto User API Socket Surface"):
+        (NO_MODULE_PATH, "no module path under product, oem or system_ext"),
+    ("kernel_drivers.toml", "Kernel TLS Offload Receive Path Surface"):
+        (NO_MODULE_PATH, "no module path under product, oem or system_ext"),
+    ("kernel_drivers.toml", "TIPC Cluster Protocol Surface"):
+        (NO_MODULE_PATH, "no module path under product, oem or system_ext"),
+    ("usb_security.toml", "USB Video Class Driver Binding Surface"):
+        (NO_MODULE_PATH, "no module path under product, oem or system_ext"),
+    ("usb_security.toml", "USB Audio Class Driver Binding Surface"):
+        (NO_MODULE_PATH, "no module path under product, oem or system_ext"),
+    # fs_mgr reads the fstab from /odm/etc, /vendor/etc, /system/etc and the
+    # first-stage ramdisk, and from nowhere else.
+    ("partition.toml", "fstab Encryption Required"):
+        (frozenset({"system_ext", "product", "oem"}) | DLKM,
+         "fs_mgr reads odm, vendor, system and the ramdisk only"),
+    # VINTF manifests live under system, system_ext, vendor, odm, product and
+    # the APEX payloads. There is no oem or dlkm manifest directory.
+    ("system.toml", "VINTF HAL Interface Versions"):
+        (frozenset({"oem"}) | DLKM,
+         "no vintf directory under oem or the dlkm images"),
+}
+
+
+def _named_partitions(cmd):
+    return {p for p in FIRMWARE_PARTITIONS
+            if re.search(r"/" + p + r"(/|\b)", cmd)}
+
+
+def test_multi_partition_checks_cover_every_firmware_partition():
+    """A path list spanning several firmware partitions must span all of them.
+
+    Writing the list from the partitions one device happens to mount is the
+    bug this pins. It is not theoretical: the executable-directory list stopped
+    at /odm/bin, so `Renamed su Binary` reported su_variants=0 on a device
+    whose /system_ext/bin held su, magisk and supolicy.
+    """
+    offenders = []
+    for c in load_all_checks():
+        named = _named_partitions(c["command"])
+        if len(named) < 3 or len(named) == len(FIRMWARE_PARTITIONS):
+            continue
+        exempt, _reason = PARTITION_SCOPE.get(
+            (c["_file"], c["label"]), (frozenset(), ""))
+        missing = [p for p in FIRMWARE_PARTITIONS
+                   if p not in named and p not in exempt]
+        if missing:
+            offenders.append("  %s [%s] %s -> never looks at: %s"
+                             % (c["_file"], c["level"], c["label"],
+                                " ".join(missing)))
+    assert not offenders, (
+        "%d check(s) enumerate some firmware partitions but not all of them. "
+        "Either name every partition, or add the check to PARTITION_SCOPE with "
+        "the partitions left out and the reason AOSP puts no such content "
+        "there:\n%s" % (len(offenders), "\n".join(offenders)))
+
+
+def test_partition_scope_list_has_no_stale_entries():
+    """PARTITION_SCOPE may only hold checks that exist and still need it."""
+    live = {(c["_file"], c["label"]): c for c in load_all_checks()}
+    stale = []
+    for key, (exempt, reason) in sorted(PARTITION_SCOPE.items()):
+        c = live.get(key)
+        if c is None:
+            stale.append("  %s | %s -> no such check" % key)
+            continue
+        if not reason:
+            stale.append("  %s | %s -> entry carries no reason" % key)
+        named = _named_partitions(c["command"])
+        if len(named) < 3:
+            stale.append("  %s | %s -> no longer a multi-partition list" % key)
+            continue
+        over = sorted(exempt & named)
+        if over:
+            stale.append("  %s | %s -> exempts partitions it already names: %s"
+                         % (key[0], key[1], " ".join(over)))
+    assert not stale, (
+        "PARTITION_SCOPE is out of date:\n%s" % "\n".join(stale))
+
+
+# Sources an unprivileged shell cannot read on a stock Android user build.
+# `dmesg` needs CAP_SYSLOG, `/proc/kmsg` and `/dev/kmsg` are root-owned,
+# `/sys/fs/pstore` is mounted root-only, and `/var/log/audit` is 0700 on every
+# distribution that ships auditd. Measured on the reference device: all four
+# of dmesg, /proc/kmsg, /sys/fs/pstore and ls /sys/fs/pstore return
+# "Permission denied" to uid 2000.
+PRIVILEGED_LOG_SOURCES = (
+    "dmesg", "/proc/kmsg", "/dev/kmsg", "/sys/fs/pstore", "/var/log/audit",
+)
+
+_COUNTS = re.compile(r"grep -[a-z]*c\b|wc -l|\{\s*\w+\+\+")
+
+
+def _counts_a_source_it_never_proved_readable(cmd):
+    if _declares_unmeasured(cmd):
+        return None
+    hit = [s for s in PRIVILEGED_LOG_SOURCES if s in cmd]
+    if not hit or not _COUNTS.search(cmd):
+        return None
+    return hit[0]
+
+
+def test_a_refused_read_is_not_counted_as_zero():
+    """A probe must not turn a read it was refused into a literal zero.
+
+    This is the sibling of EMPTY_IS_SECURE_BACKLOG and the invariant above it
+    could not see it. That one looks for a check whose *output* is empty. These
+    checks produce output: they pipe a source they were denied into a counter
+    and print the count, so stdout reads `AVC_DMESG_COUNT=0` or
+    `crash_files=0`, which satisfies a safe_pattern and is indistinguishable
+    from a genuine measurement of zero.
+
+    Found by reading the SELinux category against the reference device, where
+    `dmesg` fails with "klogctl: Permission denied" for uid 2000. Six checks
+    counted denials out of a kernel log they could not open. Two reported SAFE
+    on that fabricated zero rather than INFO: `No per-domain permissive
+    denials recorded in dmesg`, whose whole purpose is to detect permissive
+    domains, and `Crash Artifact Accumulation Beyond Tombstones`, which
+    surveyed five crash directories, was refused four of them, counted the two
+    files it could see and passed.
+
+    The remedy is the shape the tree walks already use: keep stderr, branch on
+    the refusal, and say UNMEASURED. A count is evidence only once the source
+    is known to have been read.
+    """
+    offenders = []
+    for c in load_all_checks():
+        src = _counts_a_source_it_never_proved_readable(c["command"])
+        if src:
+            offenders.append("  %s [%s] %s  <- counts %s"
+                             % (c["_file"], c["level"], c["label"], src))
+    assert not offenders, (
+        "%d check(s) count a privileged log source without establishing that "
+        "it was readable, so a refused read is reported as zero:\n\n%s\n\n"
+        "Keep stderr, branch on the refusal and emit UNMEASURED."
+        % (len(offenders), "\n".join(offenders)))

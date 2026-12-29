@@ -17,12 +17,12 @@ empty_is_safe = false
 [[checks]]
 category = "SYSTEM"
 label = "Third-Party App Stores"
-command = "pm list packages 2>/dev/null | grep -E 'amazon|aptoide|getjar'"
-safe_pattern = "^$"
+command = '''N=$(pm list packages 2>/dev/null | grep -c "^package:"); [ -z "$N" ] && N=0; if [ "$N" = "0" ]; then echo "UNMEASURED pm list packages returned no packages"; exit 0; fi; C=$(pm list packages 2>/dev/null | sed "s/^package://" | grep -icE 'amazon|aptoide|getjar'); [ -z "$C" ] && C=0; echo "thirdparty_stores=$C of $N packages"'''
+safe_pattern = '''^thirdparty_stores=0 '''
 level = "warning"
 description = "Avoid non-Google app stores"
 remediation = "Uninstall third-party app stores. Run: pm uninstall <package_name> for each detected store."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "SYSTEM"
@@ -36,12 +36,12 @@ remediation = "Review the list with pm list packages -3 and uninstall unnecessar
 [[checks]]
 category = "SYSTEM"
 label = "Unusual Files in /sdcard/"
-command = "ls /sdcard/ 2>/dev/null | grep -Ei '(key|creds|dump|log|backup)'"
-safe_pattern = "^$"
+command = '''OUT=$(ls /sdcard/ 2>&1); case "$OUT" in *"Permission denied"*) echo "UNMEASURED /sdcard is not listable by this shell"; exit 0;; "") echo "UNMEASURED ls /sdcard returned nothing at all"; exit 0;; esac; T=$(printf "%s\n" "$OUT" | grep -c .); C=$(printf "%s\n" "$OUT" | grep -ciE "(key|creds|dump|log|backup)"); [ -z "$T" ] && T=0; [ -z "$C" ] && C=0; echo "unusual_sdcard_entries=$C of $T entries"'''
+safe_pattern = '''^unusual_sdcard_entries=0 '''
 level = "warning"
 description = "Sensitive files in user-accessible storage"
 remediation = "Remove sensitive files from /sdcard/. Run: adb shell rm /sdcard/<filename> for each flagged file."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "SYSTEM"
@@ -55,12 +55,12 @@ remediation = "If zygote is missing, the system is severely compromised. Reflash
 [[checks]]
 category = "SYSTEM"
 label = "Wi-Fi Direct Disabled (WFD)"
-command = "pm list packages 2>/dev/null | grep -i wfd"
-safe_pattern = "^$"
+command = '''N=$(pm list packages 2>/dev/null | grep -c "^package:"); [ -z "$N" ] && N=0; if [ "$N" = "0" ]; then echo "UNMEASURED pm list packages returned no packages"; exit 0; fi; C=$(pm list packages 2>/dev/null | sed "s/^package://" | grep -icE 'wfd'); [ -z "$C" ] && C=0; echo "wfd_packages=$C of $N packages"'''
+safe_pattern = '''^wfd_packages=0 '''
 level = "warning"
 description = "Wi-Fi Direct (WFD) package should be removed if unused"
 remediation = "Disable or uninstall the WFD package. Run: pm disable <wfd_package> or pm uninstall <wfd_package>."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "SYSTEM"
@@ -94,10 +94,10 @@ empty_is_safe = true
 [[checks]]
 category = "SYSTEM"
 label = "SUID Binaries"
-command = '''R=$(find /system /vendor /product /odm /apex /data -xdev -type f -perm -4000 2>&1); D=$(printf '%s\n' "$R" | grep -c 'Permission denied'); F=$(printf '%s\n' "$R" | grep -v 'Permission denied' | grep '^/' | head -40); N=$(printf '%s\n' "$F" | grep -c '^/'); L=$(printf '%s\n' "$F" | head -12 | tr '\n' ' '); if [ "$N" = "0" ] && [ "$D" != "0" ]; then echo "UNMEASURED suid_binaries=0 but $D director(ies) denied during the walk"; else echo "suid_binaries=$N enumeration_denied=$D [$L]"; fi'''
+command = '''S="/system /system/system_ext /system_ext /vendor /product /odm /oem /vendor_dlkm /system_dlkm /odm_dlkm /data"; N=$(cat /proc/mounts 2>/dev/null | awk '$2 ~ /^\/(system|system_ext|vendor|product|odm|oem|vendor_dlkm|system_dlkm|odm_dlkm|apex)\// && $2 !~ /@/ {print $2}' | while IFS= read -r p; do if [ -d "$p" ]; then echo "$p"; else echo "${p%/*}"; fi; done | sort -u | head -120); find $S $N -xdev -type f -perm -4000 2>&1 | awk ' /^find: .*Permission denied/{d++; next}  /^find: .*No such file or directory/{next}  /^find: /{e++; if(e==1) msg=$0; next}  /^\//{if(!seen[$0]++){n++; if(n<=12) l=l $0 " "}}  END{if(e+0>0){print "UNMEASURED suid_binaries=0 find did not run: " msg; exit} if(n+0==0 && d+0!=0){print "UNMEASURED suid_binaries=0 but " d+0 " director(ies) denied during the walk"; exit} print "suid_binaries=" n+0 " enumeration_denied=" d+0 " [" l "]"}''''
 safe_pattern = '''^suid_binaries=0\b'''
 level = "high"
-description = "AOSP ships no setuid binaries: the platform replaced them with file capabilities years ago, so any setuid-root executable on a shipping Android build is either vendor-added or attacker-planted, and each one is a direct privilege-escalation candidate. This was previously an info-level inventory whose safe_pattern matched any output, so it printed a list and could never raise a finding. The search now also covers /product, /odm, /apex and /data, and counts directories the walk could not enter so a partial result is not read as clean."
+description = "AOSP ships no setuid binaries: the platform replaced them with file capabilities years ago, so any setuid-root executable on a shipping Android build is either vendor-added or attacker-planted, and each one is a direct privilege-escalation candidate. This was previously an info-level inventory whose safe_pattern matched any output, so it printed a list and could never raise a finding. The search covers every firmware partition (system, system_ext, vendor, product, odm, oem and the three dlkm images) plus /data, and adds each mount nested under them as its own start point, because -xdev prunes any nested mount and would otherwise skip a separately mounted system_ext and every APEX payload. Directories the walk could not enter are counted so a partial result is not read as clean."
 remediation = "Identify every setuid binary reported and remove the bit, replacing the privilege it grants with a file capability or a service. A setuid executable under /data is attacker persistence and should be treated as a compromise indicator."
 empty_is_safe = false
 nist_800_53 = "CM-7"
@@ -220,12 +220,12 @@ remediation = "Review each custom daemon. Remove or disable unneeded ones by edi
 [[checks]]
 category = "SYSTEM"
 label = "Listening on All Interfaces"
-command = "netstat -tlnp 2>/dev/null | grep '0.0.0.0:' | grep -v '127.0.0.1' || ss -tlnp 2>/dev/null | grep '0.0.0.0:' | head -10"
-safe_pattern = "^$"
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^tcp/ && $6=="LISTEN" && ($4 ~ /^0\.0\.0\.0:/ || $4 ~ /^\[::\]:/) { n=split($4,a,":"); p=a[n]+0; c++; if (c<=10) l = l p "," }  END{ if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } sub(/,$/,"",l); print "wildcard_listeners=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^wildcard_listeners=0$'''
 level = "warning"
 description = "Services listening on all interfaces - exposed to network"
 remediation = "Bind services to 127.0.0.1 instead of 0.0.0.0, or use iptables to restrict access to trusted IPs only."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "SYSTEM"
@@ -443,12 +443,12 @@ empty_is_safe = true
 [[checks]]
 category = "SYSTEM"
 label = "Manufacturer Default Unchanged"
-command = "getprop ro.product.model 2>/dev/null | grep -iE 'generic|test|sample|development'"
-safe_pattern = "^$"
+command = '''V=$(getprop ro.product.model 2>/dev/null); L=$(getprop ro.build.version.sdk 2>/dev/null); if [ -z "$L" ]; then echo "UNMEASURED getprop did not answer"; exit 0; fi; if [ -z "$V" ]; then echo "product_model=unset"; exit 0; fi; M=$(printf "%s\n" "$V" | grep -icE 'generic|test|sample|development'); [ -z "$M" ] && M=0; if [ "$M" = "0" ]; then echo "product_model=oem_value"; else echo "product_model=matched value=$V"; fi'''
+safe_pattern = '''^product_model=(oem_value|unset)$'''
 level = "warning"
 description = "Device model indicates test/development unit"
 remediation = "Flash production firmware. Set ro.product.model to the correct model name in build.prop."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "SYSTEM"
@@ -580,22 +580,22 @@ remediation = "Informational. Review safe boot policy settings in your device ma
 [[checks]]
 category = "SYSTEM"
 label = "Emulator Detection (QEMU)"
-command = "getprop ro.kernel.qemu 2>/dev/null"
-safe_pattern = "^$|^0$"
+command = '''V=$(getprop ro.kernel.qemu 2>/dev/null); L=$(getprop ro.build.version.sdk 2>/dev/null); if [ -z "$L" ]; then echo "UNMEASURED getprop did not answer"; exit 0; fi; if [ -z "$V" ]; then echo "qemu_flag=unset"; exit 0; fi; M=$(printf "%s\n" "$V" | grep -icE '^1$'); [ -z "$M" ] && M=0; if [ "$M" = "0" ]; then echo "qemu_flag=0"; else echo "qemu_flag=matched value=$V"; fi'''
+safe_pattern = '''^qemu_flag=(0|unset)$'''
 level = "warning"
 description = "QEMU emulator property set - POS and IoT devices must run on physical hardware, not emulators"
 remediation = "Deploy on physical hardware only. If testing, remove ro.kernel.qemu property from build.prop."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "SYSTEM"
 label = "Virtual Hardware Detection"
-command = "getprop ro.hardware 2>/dev/null | grep -iE 'goldfish|ranchu|vbox|virtualbox|genymotion|nox'"
-safe_pattern = "^$"
+command = '''V=$(getprop ro.hardware 2>/dev/null); L=$(getprop ro.build.version.sdk 2>/dev/null); if [ -z "$L" ]; then echo "UNMEASURED getprop did not answer"; exit 0; fi; if [ -z "$V" ]; then echo "virtual_hardware=unset"; exit 0; fi; M=$(printf "%s\n" "$V" | grep -icE 'goldfish|ranchu|vbox|virtualbox|genymotion|nox'); [ -z "$M" ] && M=0; if [ "$M" = "0" ]; then echo "virtual_hardware=physical"; else echo "virtual_hardware=matched value=$V"; fi'''
+safe_pattern = '''^virtual_hardware=(physical|unset)$'''
 level = "warning"
 description = "Virtual/emulated hardware detected - goldfish/ranchu=Android emulator, vbox=VirtualBox"
 remediation = "Deploy on physical hardware. Virtual environments are not suitable for production POS/IoT devices."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "SYSTEM"
@@ -628,12 +628,12 @@ remediation = "If cellular is not required, disable the radio. Run: adb shell se
 [[checks]]
 category = "SYSTEM"
 label = "High CPU Usage Processes"
-command = '''top -b -n 1 2>/dev/null | awk 'NR>7 && $9+0>50 {print $12, $9"%"}' | head -5'''
-safe_pattern = "^$"
+command = '''top -b -n 1 2>/dev/null | awk ' /^[[:space:]]*(Tasks|Mem|Swap):/{hdr=1}  /%CPU/{cols=1; next}  cols && $9+0>50 {c++; if(c<=5) l=l $12 "(" $9 "%)," }  END{ if(NR==0){print "UNMEASURED top produced no output"; exit} if(!hdr && !cols){print "UNMEASURED top output has neither a summary nor a column header"; exit} sub(/,$/,"",l); print "high_cpu_processes=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^high_cpu_processes=0$'''
 level = "warning"
 description = "Processes using >50% CPU - may indicate crypto miners or RAM scrapers"
 remediation = "Identify and kill suspicious high-CPU processes. Run: kill <pid>. Investigate and remove the binary."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "SYSTEM"
@@ -756,12 +756,12 @@ empty_is_safe = false
 id = "SYS-KASLR-001"
 category = "SYSTEM"
 label = "KASLR (Kernel Address Space Layout Randomization)"
-command = "cat /proc/kallsyms 2>/dev/null | head -1 | awk '{print $1}' | grep -Ev '^0+$' | head -1"
-safe_pattern = "^$"
+command = '''OUT=$(cat /proc/kallsyms 2>&1); case "$OUT" in *"Permission denied"*) echo "UNMEASURED kallsyms_first_addr not determined: /proc/kallsyms is not readable by this shell";; *"No such file"*) echo "NOT_APPLICABLE /proc/kallsyms is absent from this kernel";; "") echo "UNMEASURED kallsyms_first_addr not determined: /proc/kallsyms read as empty";; *) V=$(printf "%s\n" "$OUT" | head -1 | awk '{print $1}' | grep -Ev '^0+$'); [ -z "$V" ] && echo "kallsyms_first_addr=zeroed_by_kptr_restrict" || echo "kallsyms_first_addr=$V";; esac'''
+safe_pattern = '''^kallsyms_first_addr=zeroed_by_kptr_restrict$'''
 level = "warning"
 description = "If /proc/kallsyms returns non-zero addresses, KASLR may not be fully effective or the process has CAP_SYSLOG. Zero addresses confirm KASLR is masking kernel symbols."
 remediation = "Ensure kernel is compiled with CONFIG_RANDOMIZE_BASE=y and restrict /proc/kallsyms to root via CONFIG_KALLSYMS_ALL=n."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "SYSTEM"
@@ -908,11 +908,11 @@ remediation = "Set kernel.panic_on_oops to 1 on production builds so a kernel fa
 id = "SYS-SGID-001"
 category = "SYSTEM"
 label = "SGID Binaries Inventory"
-command = '''R=$(find /system /vendor /product /odm /apex /data -xdev -type f -perm -2000 2>&1); D=$(printf '%s\n' "$R" | grep -c 'Permission denied'); F=$(printf '%s\n' "$R" | grep -v 'Permission denied' | grep '^/' | head -40); N=$(printf '%s\n' "$F" | grep -c '^/'); L=$(printf '%s\n' "$F" | head -12 | tr '\n' ' '); if [ "$N" = "0" ] && [ "$D" != "0" ]; then echo "UNMEASURED sgid_binaries=0 but $D director(ies) denied during the walk"; else echo "sgid_binaries=$N enumeration_denied=$D [$L]"; fi'''
+command = '''S="/system /system/system_ext /system_ext /vendor /product /odm /oem /vendor_dlkm /system_dlkm /odm_dlkm /data"; N=$(cat /proc/mounts 2>/dev/null | awk '$2 ~ /^\/(system|system_ext|vendor|product|odm|oem|vendor_dlkm|system_dlkm|odm_dlkm|apex)\// && $2 !~ /@/ {print $2}' | while IFS= read -r p; do if [ -d "$p" ]; then echo "$p"; else echo "${p%/*}"; fi; done | sort -u | head -120); find $S $N -xdev -type f -perm -2000 2>&1 | awk ' /^find: .*Permission denied/{d++; next}  /^find: .*No such file or directory/{next}  /^find: /{e++; if(e==1) msg=$0; next}  /^\//{if(!seen[$0]++){n++; if(n<=12) l=l $0 " "}}  END{if(e+0>0){print "UNMEASURED sgid_binaries=0 find did not run: " msg; exit} if(n+0==0 && d+0!=0){print "UNMEASURED sgid_binaries=0 but " d+0 " director(ies) denied during the walk"; exit} print "sgid_binaries=" n+0 " enumeration_denied=" d+0 " [" l "]"}''''
 safe_pattern = '''^sgid_binaries=0\b'''
 level = "warning"
 empty_is_safe = false
-description = "Setgid executables grant the group privilege of the binary rather than the caller, which on Android maps to capability groups such as inet, log and sdcard_rw. As with setuid, AOSP ships none, so any hit is vendor-added or planted. This was an info-level inventory that could never fail; it is now a detection covering /product, /odm, /apex and /data with the denied-directory count reported alongside."
+description = "Setgid executables grant the group privilege of the binary rather than the caller, which on Android maps to capability groups such as inet, log and sdcard_rw. As with setuid, AOSP ships none, so any hit is vendor-added or planted. This was an info-level inventory that could never fail; it is now a detection covering every firmware partition plus /data and each mount nested under them, including the APEX payloads that -xdev would otherwise prune, with the denied-directory count reported alongside."
 remediation = "Remove the setgid bit and grant the required group through the service definition instead of the binary."
 nist_800_53 = "CM-7"
 tags = ["pci-dss-2.2.4", "least-functionality"]
@@ -921,11 +921,10 @@ tags = ["pci-dss-2.2.4", "least-functionality"]
 id = "SYS-WWEXEC-001"
 category = "SYSTEM"
 label = "World-Writable Executables On System Partitions"
-command = "find /system /vendor /product /apex -xdev -type f -perm -0002 -perm -0111 | head -10"
-safe_pattern = "^$"
+command = '''S="/system /system/system_ext /system_ext /vendor /product /odm /oem /vendor_dlkm /system_dlkm /odm_dlkm /data"; N=$(cat /proc/mounts 2>/dev/null | awk '$2 ~ /^\/(system|system_ext|vendor|product|odm|oem|vendor_dlkm|system_dlkm|odm_dlkm|apex)\// && $2 !~ /@/ {print $2}' | while IFS= read -r p; do if [ -d "$p" ]; then echo "$p"; else echo "${p%/*}"; fi; done | sort -u | head -120); find $S $N -xdev -type f -perm -0002 -perm -0111 2>&1 | awk ' /^find: .*Permission denied/{d++; next}  /^find: .*No such file or directory/{next}  /^find: /{e++; if(e==1) msg=$0; next}  /^\//{if(!seen[$0]++){n++; if(n<=12) l=l $0 " "}}  END{if(e+0>0){print "UNMEASURED ww_exec=0 find did not run: " msg; exit} if(n+0==0 && d+0!=0){print "UNMEASURED ww_exec=0 but " d+0 " director(ies) denied during the walk"; exit} print "ww_exec=" n+0 " enumeration_denied=" d+0 " [" l "]"}''''
+safe_pattern = "^ww_exec=0\\b"
 level = "critical"
-empty_is_safe = true
-description = "Finds files on the read-only system partitions that are both world-writable and executable. On a healthy device this must return nothing: the system partitions are mounted read-only and no stock binary carries write permission for other. A hit means either the partition has been remounted read-write and modified, or the image was built with broken permissions, and in both cases any local process can replace the contents of a binary that other processes execute."
+description = "Finds files on the read-only system partitions that are both world-writable and executable. On a healthy device this must return nothing: the system partitions are mounted read-only and no stock binary carries write permission for other. A hit means either the partition has been remounted read-write and modified, or the image was built with broken permissions, and in both cases any local process can replace the contents of a binary that other processes execute. The walk covers every firmware partition plus each mount nested under them, since -xdev prunes nested mounts and would skip a separately mounted system_ext and every APEX payload. It reports the count and the directories it could not enter rather than treating an empty result as clean."
 remediation = "Remove write permission with 'chmod o-w' on each file listed, confirm the partition is mounted read-only, and treat the device as potentially tampered with until the image is verified against the stock build."
 why = "A world-writable executable on a system partition lets any local process replace code that privileged processes run."
 risk_if_fail = "Arbitrary code execution in the context of whatever process invokes the modified binary."
@@ -994,8 +993,8 @@ risk_if_fail = "An app can exempt itself from resource limits and background exe
 id = "SYS-MINIDUMP-001"
 category = "SYSTEM"
 label = "Crash Artifact Accumulation Beyond Tombstones"
-command = '''N=$(find /data/tombstones /data/anr /data/misc/bootstat /data/vendor/ramdump /sys/fs/pstore -maxdepth 2 -type f 2>/dev/null | wc -l); D=$(find /data /sdcard -maxdepth 4 \( -name '*.dmp' -o -name '*minidump*' \) 2>/dev/null | head -5 | tr '\n' ' '); R=$(ls -d /data/vendor/ramdump /sys/fs/pstore 2>/dev/null | tr '\n' ' '); echo "crash_files=${N:-0} minidumps=${D:-none} ramdump_paths=${R:-none}"'''
-safe_pattern = '''^crash_files=([0-9]|[1-4][0-9])\b.*minidumps=none'''
+command = '''C=$(find /data/tombstones /data/anr /data/misc/bootstat /data/vendor/ramdump /sys/fs/pstore -maxdepth 2 -type f 2>&1 | awk '/^find: .*Permission denied/{d++; next} /^find: .*No such file or directory/{next} /^find: /{e++; if(e==1) msg=$0; next} /^\//{n++} END{if(e+0>0){print "UNMEASURED crash_files=0 find did not run: " msg; exit} if(n+0==0 && d+0!=0){print "UNMEASURED crash_files=0 but " d+0 " crash director(ies) were denied"; exit} print "crash_files=" n+0 " denied_dirs=" d+0}'); D=$(find /data /sdcard -maxdepth 4 \( -name '*.dmp' -o -name '*minidump*' \) 2>/dev/null | head -5 | tr '\n' ' '); R=$(ls -d /data/vendor/ramdump /sys/fs/pstore 2>/dev/null | tr '\n' ' '); echo "$C minidumps=${D:-none} ramdump_paths=${R:-none}"'''
+safe_pattern = '^crash_files=([0-9]|[1-4][0-9])\b.*denied_dirs=0\b.*minidumps=none'
 level = "warning"
 empty_is_safe = false
 description = "Counts crash artifacts across tombstones, ANR traces, bootstat, vendor ramdumps and pstore, and looks for minidump files. A crash artifact contains a full register and stack snapshot of the faulting process, which for a system service or a payment application means keys, tokens and plaintext that were live at the moment of the fault. Vendor ramdump directories hold raw memory images. A large accumulation is both a data disclosure risk and a sign that something is crashing repeatedly. /data/log is deliberately excluded: on a Samsung device it holds ordinary application logs such as CallContent.log and LockSettingsLog, and counting them produced 85 'crash artifacts' on a device whose real count was 4 ANR traces. The minidump glob is also grouped so it applies to both roots rather than only the last."
@@ -1053,7 +1052,7 @@ risk_if_fail = "Vulnerable application versions stay in the fleet because nothin
 id = "SYS-VINTF-001"
 category = "SYSTEM"
 label = "VINTF HAL Interface Versions"
-command = '''F=""; for f in /vendor/etc/vintf/manifest.xml /odm/etc/vintf/manifest.xml /system/etc/vintf/manifest.xml; do [ -r "$f" ] && F="$F $f"; done; G=$(ls /vendor/etc/vintf/manifest/*.xml /odm/etc/vintf/manifest/*.xml 2>/dev/null | tr '\n' ' '); TL=$(grep -ho 'target-level="[0-9]*"' $F /dev/null 2>/dev/null | head -1 | tr -dc 0-9); H=$(grep -ho '<hal' $F $G /dev/null 2>/dev/null | wc -l); L=$(lshal 2>/dev/null | grep -oE '[a-z][a-z0-9_.]+(@[0-9]+\.[0-9]+::)?I[A-Za-z0-9_]+/[A-Za-z0-9_.-]+' | sort -u | wc -l); VN=$(getprop ro.vndk.version 2>/dev/null); VA=$(getprop ro.vendor.api_level 2>/dev/null); BA=$(getprop ro.board.api_level 2>/dev/null); if [ -z "$F$G" ] && [ -z "$VN$VA$BA" ] && [ "${L:-0}" = "0" ]; then echo "UNMEASURED no VINTF manifest readable, no vendor API level property and lshal silent"; exit 0; fi; echo "vintf target_level=${TL:-unset} manifest_hals=${H:-0} runtime_hals=${L:-0} vndk=${VN:-unset} vendor_api=${VA:-unset} board_api=${BA:-unset}"'''
+command = '''F=""; for f in /vendor/etc/vintf/manifest.xml /odm/etc/vintf/manifest.xml /system/etc/vintf/manifest.xml /system_ext/etc/vintf/manifest.xml /product/etc/vintf/manifest.xml; do [ -r "$f" ] && F="$F $f"; done; G=$(ls /vendor/etc/vintf/manifest/*.xml /odm/etc/vintf/manifest/*.xml /system_ext/etc/vintf/manifest/*.xml /product/etc/vintf/manifest/*.xml 2>/dev/null | tr '\n' ' '); TL=$(grep -ho 'target-level="[0-9]*"' $F /dev/null 2>/dev/null | head -1 | tr -dc 0-9); H=$(grep -ho '<hal' $F $G /dev/null 2>/dev/null | wc -l); L=$(lshal 2>/dev/null | grep -oE '[a-z][a-z0-9_.]+(@[0-9]+\.[0-9]+::)?I[A-Za-z0-9_]+/[A-Za-z0-9_.-]+' | sort -u | wc -l); VN=$(getprop ro.vndk.version 2>/dev/null); VA=$(getprop ro.vendor.api_level 2>/dev/null); BA=$(getprop ro.board.api_level 2>/dev/null); if [ -z "$F$G" ] && [ -z "$VN$VA$BA" ] && [ "${L:-0}" = "0" ]; then echo "UNMEASURED no VINTF manifest readable, no vendor API level property and lshal silent"; exit 0; fi; echo "vintf target_level=${TL:-unset} manifest_hals=${H:-0} runtime_hals=${L:-0} vndk=${VN:-unset} vendor_api=${VA:-unset} board_api=${BA:-unset}"'''
 safe_pattern = "."
 level = "info"
 empty_is_safe = false

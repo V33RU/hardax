@@ -24,12 +24,12 @@ remediation = "Disable mobile data if not needed: svc data disable"
 [[checks]]
 category = "NETWORK"
 label = "High Port Listeners (3000+)"
-command = '''(netstat -tlnp 2>/dev/null || ss -tlnp 2>/dev/null) | grep LISTEN | grep -oE ':[0-9]+' | sed 's/://' | awk '$1>=3000' | sort -nu | tr '\n' ',' | sed 's/,$//''''
-safe_pattern = "^$"
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^(tcp|udp)/{ n=split($4,a,":"); p=a[n]+0; if ($1 ~ /^tcp/ && $6 == "LISTEN") { if (p>=3000) { c++; if (c<=10) l = l p "," } } }  END{ if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } sub(/,$/,"",l); print "high_port_listeners=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^high_port_listeners=0$'''
 level = "warning"
 description = "Listening on high ports (3000+) - may indicate backdoor, C2 server, or dev tools"
 remediation = "Identify and stop the process using each port: fuser -k <port>/tcp. Remove or disable the responsible app."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
@@ -70,12 +70,12 @@ remediation = "Set a trusted DNS server: setprop net.dns1 1.1.1.1 or use Private
 [[checks]]
 category = "NETWORK"
 label = "Wi-Fi Security (WPA3)"
-command = '''W=$(settings get global wifi_on 2>/dev/null); case "$W" in ""|null|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*|*"Found 0 services"*) echo "UNMEASURED settings get global wifi_on did not answer";; 1) D=$(dumpsys wifi 2>/dev/null); case "$D" in ""|null|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*|*"Found 0 services"*) echo "UNMEASURED dumpsys wifi did not answer";; *) printf '%s\n' "$D" | grep -oE 'WPA[23][^," ]*' | sort -u | head -5 | tr '\n' ' ';; esac;; *) echo wifi_off;; esac'''
-safe_pattern = "WPA3|wifi_off"
+command = '''W=$(settings get global wifi_on 2>/dev/null); case "$W" in ""|null|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*) echo "UNMEASURED settings get global wifi_on did not answer"; exit 0;; 1) ;; *) echo wifi_off; exit 0;; esac; dumpsys wifi 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{d=1;exit} {s=$0; while(match(s,/WPA[23][^," ]*/)){seen[substr(s,RSTART,RLENGTH)]=1; s=substr(s,RSTART+RLENGTH)}} END{if(d||NR==0){print "UNMEASURED dumpsys wifi did not answer"; exit} o=""; n=0; for(k in seen){if(n++<5) o=o k " "} print (o==""?"UNMEASURED dumpsys wifi answered but published no WPA2 or WPA3 string":o)}''''
+safe_pattern = '''WPA3|^wifi_off$'''
 level = "warning"
 description = "WPA3 should be preferred over WPA2 for stronger Wi-Fi security. Check skipped when Wi-Fi is off."
 remediation = "Connect only to WPA3-enabled networks. Upgrade your router firmware to support WPA3 if possible."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
@@ -126,22 +126,22 @@ remediation = "Audit Firebase security rules in the Firebase Console. Ensure Rea
 [[checks]]
 category = "NETWORK"
 label = "AWS SDK/Config"
-command = '''find /data/data /data/app /data/misc /data/local /system/etc /system/app /vendor/etc -maxdepth 5 -type f \( -name '*.json' -o -name '*.conf' -o -name '*.properties' -o -name '*.xml' -o -name '*.yaml' -o -name '*.yml' -o -name '*.env' -o -name '*.cfg' \) -print0 | xargs -0 grep -l -i -E 'aws_access_key|aws_secret|amazonaws.com' 2>/dev/null | head -5'''
-safe_pattern = "^$"
+command = '''S=$(find /data/data /data/app /data/misc /data/local /system/etc /system/app /vendor/etc -maxdepth 5 -type f \( -name '*.json' -o -name '*.conf' -o -name '*.properties' -o -name '*.xml' -o -name '*.yaml' -o -name '*.yml' -o -name '*.env' -o -name '*.cfg' \) 2>&1 >/dev/null | awk '/Permission denied/{d++; next} /^find: .*No such file or directory/{next} /^find: /{e++} END{print d+0 " " e+0}'); D=${S%% *}; E=${S##* }; N=$(find /data/data /data/app /data/misc /data/local /system/etc /system/app /vendor/etc -maxdepth 5 -type f \( -name '*.json' -o -name '*.conf' -o -name '*.properties' -o -name '*.xml' -o -name '*.yaml' -o -name '*.yml' -o -name '*.env' -o -name '*.cfg' \) -print0 2>/dev/null | xargs -0 grep -l -i -E 'aws_access_key|aws_secret|amazonaws.com' 2>/dev/null | head -5 | grep -c .); [ -z "$N" ] && N=0; [ -z "$D" ] && D=0; [ -z "$E" ] && E=0; if [ "$E" != "0" ]; then echo "UNMEASURED aws_config=0 find did not run: $E diagnostic line(s)"; elif [ "$N" = "0" ] && [ "$D" != "0" ]; then echo "UNMEASURED aws_config=0 but $D path(s) were denied during the walk"; else echo "aws_config=$N enumeration_denied=$D"; fi'''
+safe_pattern = '''^aws_config=0\b'''
 level = "warning"
 description = "AWS credentials or config found"
 remediation = "Remove hardcoded AWS credentials from device. Use IAM roles or AWS IoT certificates instead of static keys."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
 label = "Azure IoT Config"
-command = '''find /data/data /data/app /data/misc /data/local /system/etc /system/app /vendor/etc -maxdepth 5 -type f \( -name '*.json' -o -name '*.conf' -o -name '*.xml' -o -name '*.properties' -o -name '*.yaml' -o -name '*.yml' -o -name '*.env' -o -name '*.cfg' \) -print0 | xargs -0 grep -l -i -E 'azure-devices.net|iothub|SharedAccessKey' 2>/dev/null | head -5'''
-safe_pattern = "^$"
+command = '''S=$(find /data/data /data/app /data/misc /data/local /system/etc /system/app /vendor/etc -maxdepth 5 -type f \( -name '*.json' -o -name '*.conf' -o -name '*.properties' -o -name '*.xml' -o -name '*.yaml' -o -name '*.yml' -o -name '*.env' -o -name '*.cfg' \) 2>&1 >/dev/null | awk '/Permission denied/{d++; next} /^find: .*No such file or directory/{next} /^find: /{e++} END{print d+0 " " e+0}'); D=${S%% *}; E=${S##* }; N=$(find /data/data /data/app /data/misc /data/local /system/etc /system/app /vendor/etc -maxdepth 5 -type f \( -name '*.json' -o -name '*.conf' -o -name '*.properties' -o -name '*.xml' -o -name '*.yaml' -o -name '*.yml' -o -name '*.env' -o -name '*.cfg' \) -print0 2>/dev/null | xargs -0 grep -l -i -E 'azure-devices.net|iothub|SharedAccessKey' 2>/dev/null | head -5 | grep -c .); [ -z "$N" ] && N=0; [ -z "$D" ] && D=0; [ -z "$E" ] && E=0; if [ "$E" != "0" ]; then echo "UNMEASURED azure_config=0 find did not run: $E diagnostic line(s)"; elif [ "$N" = "0" ] && [ "$D" != "0" ]; then echo "UNMEASURED azure_config=0 but $D path(s) were denied during the walk"; else echo "azure_config=$N enumeration_denied=$D"; fi'''
+safe_pattern = '''^azure_config=0\b'''
 level = "warning"
 description = "Azure IoT Hub configuration found"
 remediation = "Remove plaintext Azure connection strings. Use x509 certificates or TPM-based device provisioning instead."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
@@ -173,42 +173,42 @@ remediation = "Verify OTA URLs use HTTPS. Confirm firmware images require signat
 [[checks]]
 category = "NETWORK"
 label = "Remote Management Ports"
-command = "netstat -tlnp 2>/dev/null | grep -E ':(8080|8443|9090|3000|4000)[^0-9]' || ss -tlnp 2>/dev/null | grep -E ':(8080|8443|9090|3000|4000)[^0-9]'"
-safe_pattern = "^$"
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^(tcp|udp)/{ n=split($4,a,":"); p=a[n]+0; if ($1 ~ /^tcp/ && $6 == "LISTEN") { if ((p==8080 || p==8443 || p==9090 || p==3000 || p==4000)) { c++; if (c<=10) l = l p "," } } }  END{ if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } sub(/,$/,"",l); print "mgmt_port_listeners=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^mgmt_port_listeners=0$'''
 level = "warning"
 description = "Management/API ports exposed"
 remediation = "Stop unnecessary management services. Bind them to 127.0.0.1 only or use iptables to restrict access."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
 label = "Open TCP Ports"
-command = "netstat -tlnp 2>/dev/null || ss -tlnp 2>/dev/null"
-safe_pattern = "^$"
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^tcp/ && $6=="LISTEN" { n=split($4,a,":"); p=a[n]+0; if(!seen[p]){seen[p]=1; c++; if(c<=20) l=l p ","} }  END{ if(NR==0){print "UNMEASURED netstat produced no socket table"; exit} sub(/,$/,"",l); print "open_tcp_ports=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^open_tcp_ports=0$'''
 level = "info"
 description = "All listening TCP ports - review for unnecessary services"
 remediation = "Close unnecessary listening ports. Stop or uninstall the service, or bind to 127.0.0.1 if local-only access is needed."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
 label = "Open UDP Ports"
-command = "netstat -ulnp 2>/dev/null || ss -ulnp 2>/dev/null"
-safe_pattern = "^$"
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^udp/ { n=split($4,a,":"); p=a[n]+0; if(p>0 && !seen[p]){seen[p]=1; c++; if(c<=20) l=l p ","} }  END{ if(NR==0){print "UNMEASURED netstat produced no socket table"; exit} sub(/,$/,"",l); print "open_udp_ports=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^open_udp_ports=0$'''
 level = "info"
 description = "INFO: All external UDP ports. 🟢 SAFE=empty. 🔴 UNSAFE=any output exposes UDP services. Why: UDP services often lack authentication."
 remediation = "Disable unneeded UDP services. Use iptables -A INPUT -p udp --dport <port> -j DROP to block specific ports."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
 label = "HTTP Server Running"
-command = "netstat -tlnp 2>/dev/null | grep -E ':80([^0-9]|$)|:8080([^0-9]|$)|:443([^0-9]|$)|:8443([^0-9]|$)' || ss -tlnp 2>/dev/null | grep -E ':80([^0-9]|$)|:8080([^0-9]|$)|:443([^0-9]|$)|:8443([^0-9]|$)'"
-safe_pattern = "^$"
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^(tcp|udp)/{ n=split($4,a,":"); p=a[n]+0; if ($1 ~ /^tcp/ && $6 == "LISTEN") { if ((p==80 || p==8080 || p==443 || p==8443)) { c++; if (c<=10) l = l p "," } } }  END{ if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } sub(/,$/,"",l); print "http_listeners=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^http_listeners=0$'''
 level = "warning"
 description = "Web server exposed - potential attack surface"
 remediation = "Stop the web server process if not needed. If required, bind to 127.0.0.1 and enforce HTTPS with valid certificates."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
@@ -233,12 +233,12 @@ empty_is_safe = true
 [[checks]]
 category = "NETWORK"
 label = "SSH Service"
-command = "netstat -tlnp 2>/dev/null | grep -E ':22([^0-9]|$)' || ss -tlnp 2>/dev/null | grep -E ':22([^0-9]|$)'"
-safe_pattern = "^$"
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^(tcp|udp)/{ n=split($4,a,":"); p=a[n]+0; if ($1 ~ /^tcp/ && $6 == "LISTEN") { if (p==22) { c++; if (c<=10) l = l p "," } } }  END{ if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } sub(/,$/,"",l); print "ssh_listeners=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^ssh_listeners=0$'''
 level = "warning"
 description = "SSH exposed - ensure strong authentication"
 remediation = "Disable SSH if not needed. If required, use key-based auth only and disable root login in sshd_config."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
@@ -253,32 +253,32 @@ empty_is_safe = true
 [[checks]]
 category = "NETWORK"
 label = "MQTT Broker (1883/8883)"
-command = "netstat -tlnp 2>/dev/null | grep -E ':1883([^0-9]|$)|:8883([^0-9]|$)' || ss -tlnp 2>/dev/null | grep -E ':1883([^0-9]|$)|:8883([^0-9]|$)'"
-safe_pattern = "^$"
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^(tcp|udp)/{ n=split($4,a,":"); p=a[n]+0; if ($1 ~ /^tcp/ && $6 == "LISTEN") { if ((p==1883 || p==8883)) { c++; if (c<=10) l = l p "," } } }  END{ if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } sub(/,$/,"",l); print "mqtt_listeners=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^mqtt_listeners=0$'''
 level = "warning"
 description = "MQTT broker exposed - check authentication"
 remediation = "Enable MQTT authentication and use TLS on port 8883. Disable anonymous access in the broker config."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
 label = "CoAP Service (5683/5684)"
-command = "netstat -ulnp 2>/dev/null | grep -E ':5683([^0-9]|$)|:5684([^0-9]|$)' || ss -ulnp 2>/dev/null | grep -E ':5683([^0-9]|$)|:5684([^0-9]|$)'"
-safe_pattern = "^$"
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^(tcp|udp)/{ n=split($4,a,":"); p=a[n]+0; if ($1 == "udp" || $1=="udp6") { if ((p==5683 || p==5684)) { c++; if (c<=10) l = l p "," } } }  END{ if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } sub(/,$/,"",l); print "coap_sockets=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^coap_sockets=0$'''
 level = "warning"
 description = "CoAP service exposed - IoT protocol"
 remediation = "Use CoAPS (DTLS) on port 5684 instead of plaintext CoAP. Restrict access with firewall rules."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
 label = "UPnP Service (1900)"
-command = "netstat -ulnp 2>/dev/null | grep -E ':1900([^0-9]|$)' || ss -ulnp 2>/dev/null | grep -E ':1900([^0-9]|$)'"
-safe_pattern = "^$"
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^(tcp|udp)/{ n=split($4,a,":"); p=a[n]+0; if ($1 == "udp" || $1=="udp6") { if (p==1900) { c++; if (c<=10) l = l p "," } } }  END{ if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } sub(/,$/,"",l); print "upnp_sockets=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^upnp_sockets=0$'''
 level = "warning"
 description = "UPnP can expose device to network attacks"
 remediation = "Disable UPnP/SSDP service. Stop the process listening on port 1900 and prevent it from restarting."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
@@ -301,21 +301,22 @@ remediation = "Verify the default gateway is your trusted router. Unexpected gat
 [[checks]]
 category = "NETWORK"
 label = "Network Services Exposed"
-command = '''L=$(netstat -tlnp 2>/dev/null); if [ -n "$L" ]; then printf '%s\n' "$L" | grep -v '127.0.0.1'; exit 0; fi; S=$(ss -tlnp 2>/dev/null); if [ -n "$S" ]; then printf '%s\n' "$S" | grep -v '127.0.0.1'; exit 0; fi; echo "UNMEASURED neither netstat nor ss returned a socket listing"'''
-safe_pattern = "^$"
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^tcp/ && $6=="LISTEN" { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (host ~ /^(127\.|\[?::1\]?$|::ffff:127\.)/) next; if(!seen[p]){seen[p]=1; c++; if(c<=10) l=l p ","} }  END{ if(NR==0){print "UNMEASURED netstat produced no socket table"; exit} sub(/,$/,"",l); print "nonloopback_listeners=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^nonloopback_listeners=0$'''
 level = "critical"
 description = "Network services exposed - each must be documented and secured"
 remediation = "Stop all non-essential exposed services. Bind remaining services to 127.0.0.1 or use iptables to whitelist IPs."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
 label = "WiFi Security Protocol"
-command = "dumpsys wifi 2>/dev/null | grep -iE 'security|wpa|wep|open' | head -3"
-safe_pattern = "WPA2|WPA3"
+command = '''W=$(settings get global wifi_on 2>/dev/null); case "$W" in ""|null|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*) echo "UNMEASURED settings get global wifi_on did not answer"; exit 0;; 1) ;; *) echo wifi_off; exit 0;; esac; dumpsys wifi 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{d=1;exit} {s=$0; while(match(s,/WPA3|WPA2|[^A-Za-z](WEP)[^A-Za-z]/)){t=substr(s,RSTART,RLENGTH); gsub(/[^A-Za-z0-9]/,"",t); seen[t]=1; s=substr(s,RSTART+RLENGTH)}} END{if(d||NR==0){print "UNMEASURED dumpsys wifi did not answer"; exit} if("WEP" in seen){print "wifi_security=wep_present"; exit} if("WPA3" in seen){print "wifi_security=wpa3"; exit} if("WPA2" in seen){print "wifi_security=wpa2"; exit} print "UNMEASURED dumpsys wifi answered but published no WPA2, WPA3 or WEP security string"}''''
+safe_pattern = '''^(wifi_security=(wpa2|wpa3)|wifi_off)$'''
 level = "warning"
 description = "Must use WPA2/WPA3 - WEP/Open networks prohibited for PHI"
 remediation = "Disconnect from WEP/Open networks. Remove them from saved networks: cmd wifi forget-network <networkId>"
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
@@ -338,29 +339,32 @@ remediation = "Review all connections and terminate suspicious ones. Kill offend
 [[checks]]
 category = "NETWORK"
 label = "Listening Ports Summary (Root)"
-command = "su -c 'netstat -lnp' 2>/dev/null | grep -E '^tcp|^udp' || netstat -ln 2>/dev/null | grep -E '^tcp|^udp'"
-safe_pattern = "."
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^(tcp|udp)/ && $6=="LISTEN" { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1);  if(!seen[p]){seen[p]=1; c++; if(c<=20) l=l p ","} }  END{ if(NR==0){print "UNMEASURED netstat produced no socket table"; exit} sub(/,$/,"",l); print "listening_sockets=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^listening_sockets=0$'''
 level = "info"
 description = "INFO: All listening ports (TCP+UDP). 🟢 SAFE=only 127.0.0.1. 🔴 REVIEW=any 0.0.0.0 or external IP. Shows PID/program if rooted."
 remediation = "Rebind services on 0.0.0.0 to 127.0.0.1. Stop any service you do not recognize or need."
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
 label = "Listening TCP Ports (IPv4)"
-command = "netstat -lntp 2>/dev/null | grep '^tcp ' || ss -lntp 2>/dev/null | grep '^tcp'"
-safe_pattern = '''^\s*$'''
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^tcp / && $6=="LISTEN" { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (host ~ /:/) next; if(!seen[p]){seen[p]=1; c++; if(c<=20) l=l p ","} }  END{ if(NR==0){print "UNMEASURED netstat produced no socket table"; exit} sub(/,$/,"",l); print "tcp4_listeners=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^tcp4_listeners=0$'''
 level = "info"
 description = "INFO: All IPv4 TCP listening ports. 🟢 SAFE if 127.0.0.1 (localhost only). 🔴 UNSAFE if 0.0.0.0 (anyone can connect). Empty may indicate command failure on non-rooted device."
 remediation = "Close ports bound to 0.0.0.0. Reconfigure services to listen on 127.0.0.1 only."
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
 label = "Common TCP Ports Exposed (IPv4)"
-command = '''netstat -lntp 2>/dev/null | grep '^tcp ' | grep -E ':(53|80|25|110|143|465|587|993|995|8080|8443|22)[^0-9]' | grep -v '127\.' || ss -lntp 2>/dev/null | grep -E ':(53|80|25|110|143|465|587|993|995|8080|8443|22)[^0-9]' | grep -v '127\.''''
-safe_pattern = '''^\s*$'''
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^(tcp|udp)/{ n=split($4,a,":"); p=a[n]+0; if ($1 == "tcp" && $6 == "LISTEN" && $4 !~ /^127\./) { if ((p==53 || p==80 || p==25 || p==110 || p==143 || p==465 || p==587 || p==993 || p==995 || p==8080 || p==8443 || p==22)) { c++; if (c<=10) l = l p "," } } }  END{ if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } sub(/,$/,"",l); print "tcp4_exposed=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^tcp4_exposed=0$'''
 level = "warning"
 description = "WARNING: 22(SSH), 53(DNS), 80(HTTP), 8080(Proxy) exposed! 🟢 SAFE=empty. 🔴 UNSAFE=any output. Risk: brute force, unencrypted traffic."
 remediation = "Disable exposed common services or restrict with iptables: iptables -A INPUT -p tcp --dport <port> -j DROP"
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
@@ -374,20 +378,22 @@ remediation = "Immediately stop FTP, Telnet, ADB, and VNC services. Block these 
 [[checks]]
 category = "NETWORK"
 label = "Open UDP Ports (IPv4, excluding localhost)"
-command = '''netstat -lnup 2>/dev/null | grep '^udp ' | grep -v '127\.' || ss -lnup 2>/dev/null | grep '^udp' | grep -v '127\.''''
-safe_pattern = '''^\s*$'''
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^udp /  { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (host ~ /:/ || host ~ /^127\./ || p==0) next; if(!seen[p]){seen[p]=1; c++; if(c<=20) l=l p ","} }  END{ if(NR==0){print "UNMEASURED netstat produced no socket table"; exit} sub(/,$/,"",l); print "udp4_sockets=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^udp4_sockets=0$'''
 level = "info"
 description = "INFO: External UDP ports. 🟢 SAFE=empty. 🔴 UNSAFE=any output. Risk: UDP services often lack authentication."
 remediation = "Stop unnecessary UDP services. Block with: iptables -A INPUT -p udp --dport <port> -j DROP"
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
 label = "UDP Ports 123, 161, 162, 5353 Open (IPv4)"
-command = '''netstat -lnup 2>/dev/null | grep '^udp ' | grep -E ':(123|161|162|5353)[^0-9]' | grep -v '127\.' || ss -lnup 2>/dev/null | grep -E ':(123|161|162|5353)[^0-9]' | grep -v '127\.''''
-safe_pattern = '''^\s*$'''
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^(tcp|udp)/{ n=split($4,a,":"); p=a[n]+0; if ($1 == "udp" && $4 !~ /^127\./) { if ((p==123 || p==161 || p==162 || p==5353)) { c++; if (c<=10) l = l p "," } } }  END{ if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } sub(/,$/,"",l); print "udp4_exposed=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^udp4_exposed=0$'''
 level = "warning"
 description = "WARNING: 123(NTP), 161(SNMP), 5353(mDNS) exposed! 🟢 SAFE=empty. 🔴 UNSAFE=any output. Risk: DDoS amplification, device info leakage."
 remediation = "Disable SNMP and mDNS if not needed. Restrict NTP to client-only mode. Block ports with iptables."
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
@@ -410,20 +416,22 @@ remediation = "Stop dangerous services on IPv6. Apply ip6tables rules: ip6tables
 [[checks]]
 category = "NETWORK"
 label = "Open UDP Ports (IPv6, excluding localhost)"
-command = '''netstat -lnup 2>/dev/null | grep '^udp6' | grep -v '::1' || ss -lnup 2>/dev/null | grep -E 'udp6|\[::\]' | grep -v '::1''''
-safe_pattern = '''^\s*$'''
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^udp6/  { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (host ~ /^\[?::1\]?$/ || p==0) next; if(!seen[p]){seen[p]=1; c++; if(c<=20) l=l p ","} }  END{ if(NR==0){print "UNMEASURED netstat produced no socket table"; exit} sub(/,$/,"",l); print "udp6_sockets=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^udp6_sockets=0$'''
 level = "info"
 description = "INFO: External IPv6 UDP ports. 🟢 SAFE=empty. 🔴 UNSAFE=any output. Risk: Bypasses IPv4 firewall rules."
 remediation = "Disable IPv6 if not needed: sysctl -w net.ipv6.conf.all.disable_ipv6=1. Otherwise apply ip6tables rules."
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
 label = "UDP Ports 123, 161, 162, 5353 Open (IPv6)"
-command = "netstat -lnup 2>/dev/null | grep '^udp6' | grep -E ':(123|161|162|5353)[^0-9]' | grep -v '::1' || ss -lnup 2>/dev/null | grep 'udp6' | grep -E ':(123|161|5353)[^0-9]' | grep -v '::1'"
-safe_pattern = '''^\s*$'''
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^(tcp|udp)/{ n=split($4,a,":"); p=a[n]+0; if ($1 == "udp6" && $4 !~ /^\[::1\]/) { if ((p==123 || p==161 || p==162 || p==5353)) { c++; if (c<=10) l = l p "," } } }  END{ if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } sub(/,$/,"",l); print "udp6_exposed=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^udp6_exposed=0$'''
 level = "warning"
 description = "WARNING: NTP/SNMP/mDNS on IPv6! 🟢 SAFE=empty. 🔴 UNSAFE=any output. Risk: DDoS, device discovery."
 remediation = "Disable SNMP/mDNS on IPv6. Block with: ip6tables -A INPUT -p udp -m multiport --dports 123,161,5353 -j DROP"
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
@@ -527,30 +535,32 @@ remediation = "Enable captive portal detection: settings put global captive_port
 [[checks]]
 category = "NETWORK"
 label = "Active External Connections (ESTABLISHED)"
-command = "netstat -tunp 2>/dev/null | grep ESTABLISHED | grep -vE '127.0.0.1|::1|localhost' | head -20 || ss -tunp 2>/dev/null | grep ESTAB | grep -vE '127.0.0.1|::1' | head -20"
-safe_pattern = "^$"
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^tcp/ && $6=="ESTABLISHED" && $5 !~ /^127\./ && $5 !~ /^\[::1\]/ { c++ }  END{ if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } print "external_connections=" c+0 }''''
+safe_pattern = '''^external_connections=0$'''
 level = "warning"
 description = "Active outbound connections to external IPs - unexpected connections may indicate C2 communication or data exfiltration"
 remediation = "Investigate unknown external connections. Kill suspicious processes: kill -9 <PID>. Block IPs with iptables."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
 label = "Listening TCP Ports (IPv6, excluding ::1)"
-command = '''netstat -lntp 2>/dev/null | grep '^tcp6' | grep -v '::1' || ss -lntp 2>/dev/null | grep -E 'tcp6|\[::\]' | grep -v '::1''''
-safe_pattern = '''^\s*$'''
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^tcp6/ && $6=="LISTEN" { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (host ~ /^\[?::1\]?$/) next; if(!seen[p]){seen[p]=1; c++; if(c<=20) l=l p ","} }  END{ if(NR==0){print "UNMEASURED netstat produced no socket table"; exit} sub(/,$/,"",l); print "tcp6_listeners=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^tcp6_listeners=0$'''
 level = "info"
 description = "INFO: IPv6 TCP listening ports. 🟢 SAFE=empty or ::1 only. 🔴 UNSAFE if ::: (all interfaces). IPv6 often overlooked!"
 remediation = "Close unnecessary IPv6 listeners. Apply ip6tables rules or disable IPv6: sysctl -w net.ipv6.conf.all.disable_ipv6=1"
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
 label = "Common TCP Ports Exposed (IPv6, Warning)"
-command = '''netstat -lntp 2>/dev/null | grep '^tcp6' | grep -E ':(53|80|25|110|143|465|587|993|995|8080|8443|22)[^0-9]' | grep -v '::1' || ss -lntp 2>/dev/null | grep -E 'tcp6|\[::\]' | grep -E ':(53|80|22)[^0-9]' | grep -v '::1''''
-safe_pattern = '''^\s*$'''
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^(tcp|udp)/{ n=split($4,a,":"); p=a[n]+0; if ($1 == "tcp6" && $6 == "LISTEN" && $4 !~ /^\[::1\]/) { if ((p==53 || p==80 || p==25 || p==110 || p==143 || p==465 || p==587 || p==993 || p==995 || p==8080 || p==8443 || p==22)) { c++; if (c<=10) l = l p "," } } }  END{ if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } sub(/,$/,"",l); print "tcp6_exposed=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^tcp6_exposed=0$'''
 level = "warning"
 description = "WARNING: Common TCP on IPv6! 🟢 SAFE=empty. 🔴 UNSAFE=any output. Risk: Often missed in firewall rules!"
 remediation = "Apply ip6tables rules matching your iptables rules. Block exposed ports: ip6tables -A INPUT -p tcp --dport <port> -j DROP"
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"

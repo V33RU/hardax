@@ -24,40 +24,42 @@ remediation = "Verify regulatory properties match device certification. Contact 
 [[checks]]
 category = "MEDICAL"
 label = "HL7/FHIR Ports (2575, 8080)"
-command = "netstat -tlnp 2>/dev/null | grep -E ':(2575|8080|8443)[^0-9]' || ss -tlnp 2>/dev/null | grep -E ':(2575|8080|8443)[^0-9]'"
-safe_pattern = "."
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^tcp/ && $6=="LISTEN" { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (p!=2575 && p!=8080 && p!=8443) next; if(!seen[p]){seen[p]=1; c++; if(c<=20) l=l p ","} }  END{ if(NR==0){print "UNMEASURED netstat produced no socket table"; exit} sub(/,$/,"",l); print "hl7_fhir_listeners=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^hl7_fhir_listeners=0$'''
 level = "info"
 description = "HL7/FHIR API ports - verify TLS and authentication"
 remediation = "Enable TLS on all HL7/FHIR endpoints. Require authentication and restrict access by IP allowlist."
+empty_is_safe = false
 
 [[checks]]
 category = "MEDICAL"
 label = "DICOM Ports (104, 11112)"
-command = "netstat -tlnp 2>/dev/null | grep -E ':104([^0-9]|$)|:11112' || ss -tlnp 2>/dev/null | grep -E ':104([^0-9]|$)|:11112'"
-safe_pattern = "."
+command = '''{ netstat -an 2>/dev/null; } | awk ' /^tcp/ && $6=="LISTEN" { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (p!=104 && p!=11112) next; if(!seen[p]){seen[p]=1; c++; if(c<=20) l=l p ","} }  END{ if(NR==0){print "UNMEASURED netstat produced no socket table"; exit} sub(/,$/,"",l); print "dicom_listeners=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^dicom_listeners=0$'''
 level = "info"
 description = "DICOM imaging ports - verify security configuration"
 remediation = "Enable DICOM TLS and enforce association-level access controls. Restrict ports via firewall rules."
+empty_is_safe = false
 
 [[checks]]
 category = "MEDICAL"
 label = "Unencrypted PHI Indicators"
-command = '''find /sdcard /data -type f \( -name '*.csv' -o -name '*.txt' -o -name '*.xml' \) -print0 | xargs -0 grep -l -iE 'patient|ssn|dob|mrn|diagnosis|medication' 2>/dev/null | head -5'''
-safe_pattern = "^$"
+command = '''D=$(find /sdcard /data -type f \( -name '*.csv' -o -name '*.txt' -o -name '*.xml' \) 2>&1 >/dev/null | grep -c "Permission denied"); N=$(find /sdcard /data -type f \( -name '*.csv' -o -name '*.txt' -o -name '*.xml' \) 2>/dev/null | head -60 | while IFS= read -r f; do grep -lqiE 'patient|ssn|dob|mrn|diagnosis|medication' "$f" 2>/dev/null && echo "$f"; done | grep -c "^/"); [ -z "$D" ] && D=0; [ -z "$N" ] && N=0; if [ "$N" = "0" ] && [ "$D" != "0" ]; then echo "UNMEASURED phi_files=0 but $D path(s) were denied during the walk"; else echo "phi_files=$N enumeration_denied=$D"; fi'''
+safe_pattern = '''^phi_files=0\b'''
 level = "critical"
 description = "Potential unencrypted PHI found - HIPAA violation risk!"
 remediation = "Encrypt or delete unprotected PHI files immediately. Implement full-disk or file-level encryption."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "MEDICAL"
 label = "Log Files with PHI Risk"
-command = "find /data -name '*.log' -print0 | xargs -0 grep -l -iE 'patient|ssn|dob|mrn|diagnosis|medication' 2>/dev/null | head -5"
-safe_pattern = "^$"
+command = '''D=$(find /data -name '*.log' -type f 2>&1 >/dev/null | grep -c "Permission denied"); N=$(find /data -name '*.log' -type f 2>/dev/null | head -40 | while IFS= read -r f; do grep -lqiE 'patient|ssn|dob|mrn|diagnosis|medication' "$f" 2>/dev/null && echo "$f"; done | grep -c "^/"); [ -z "$D" ] && D=0; [ -z "$N" ] && N=0; if [ "$N" = "0" ] && [ "$D" != "0" ]; then echo "UNMEASURED phi_logs=0 but $D path(s) were denied during the walk"; else echo "phi_logs=$N enumeration_denied=$D"; fi'''
+safe_pattern = '''^phi_logs=0\b'''
 level = "critical"
 description = "Log files may contain PHI - must be encrypted or purged"
 remediation = "Purge log files containing PHI and configure logging to exclude sensitive patient data."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "MEDICAL"
@@ -73,12 +75,12 @@ empty_is_safe = true
 id = "MED-PHD-11073-001"
 category = "MEDICAL"
 label = "IEEE 11073 PHD Bluetooth Pairing Mode"
-command = "dumpsys bluetooth_manager 2>/dev/null | grep -iE 'profile.*hdp|health.*device|11073' | head -10"
-safe_pattern = "^$"
+command = '''dumpsys bluetooth_manager 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{dead=1; exit} tolower($0) ~ /profile.*hdp|health.*device|11073/{c++}  END{ if(dead||NR==0){print "UNMEASURED dumpsys bluetooth_manager did not answer"; exit} print "phd_profile_refs=" c+0 }''''
+safe_pattern = '''^phd_profile_refs=0$'''
 level = "warning"
 description = "IEEE 11073 Personal Health Device (PHD) profile runs over Bluetooth HDP. Spec allows 'Just Works' pairing with no authentication, which exposes vital-sign telemetry (glucometer, BP cuff, pulse-ox) to passive sniffing and active spoofing. Any HDP/11073 profile present on a clinical device should require LE Secure Connections with numeric comparison, not Just Works."
 remediation = "Disable the HDP profile when not in active use ('dumpsys bluetooth_manager' to confirm). For 11073 devices that must remain paired, enforce LE Secure Connections in the gateway app and reject Just Works bonds."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 id = "MED-PACS-WRITE-001"

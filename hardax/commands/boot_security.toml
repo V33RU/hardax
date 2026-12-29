@@ -6,11 +6,12 @@
 [[checks]]
 category = "BOOT_SECURITY"
 label = "Boot Mode Status"
-command = "getprop ro.boot.mode 2>/dev/null"
-safe_pattern = "^normal$|^unknown$|^$"
+command = '''V0=$(getprop ro.boot.mode 2>/dev/null); L=$(getprop ro.build.version.sdk 2>/dev/null); if [ -z "$L" ]; then echo "UNMEASURED getprop did not answer, so no property was read"; exit 0; fi; if [ -z "$V0" ]; then echo "boot_mode=unset"; exit 0; fi; echo "boot_mode=$V0"'''
+safe_pattern = '''^boot_mode=(normal|unknown|unset)$'''
 level = "warning"
 description = "Device boot mode - fastboot/recovery/charger modes allow partition modification"
 remediation = "Reboot the device normally. If stuck in recovery or fastboot, investigate the cause before rebooting."
+empty_is_safe = false
 
 [[checks]]
 category = "BOOT_SECURITY"
@@ -145,7 +146,7 @@ empty_is_safe = false
 [[checks]]
 category = "BOOT_SECURITY"
 label = "dm-verity-backed Partitions Mounted"
-command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; else printf '%s\n' "$M" | grep '/dm-' | grep -cE 'ext4|f2fs'; fi'''
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk 'BEGIN{n=0} {n++; m=($2=="on")?$3:$2; o=($2=="on")?$6:$4; fs=($2=="on")?$5:$3; if($1 ~ /\/dm-/ && fs ~ /^(ext4|f2fs)$/ && m ~ /^(\/|\/system|\/system_ext|\/vendor|\/product|\/odm|\/oem|\/vendor_dlkm|\/system_dlkm|\/odm_dlkm)$/) seen[m]=1} END{if(n==0){print "UNMEASURED no mount table readable"; exit} c=0; for(k in seen) c++; print c}''''
 safe_pattern = "^[1-9][0-9]*$"
 level = "warning"
 description = "At least one partition should be backed by dm-verity"
@@ -154,8 +155,8 @@ remediation = "Reflash stock firmware and vbmeta to restore dm-verity-backed par
 [[checks]]
 category = "BOOT_SECURITY"
 label = "AVB/Verity Success in dmesg"
-command = "dmesg 2>/dev/null | grep -iE 'avb.*(success|green)|dm-verity:.*(enabled|ready|using)' | wc -l"
-safe_pattern = "^[1-9][0-9]*$"
+command = '''dmesg 2>&1 | awk '/Permission denied|Operation not permitted|klogctl/ {e=$0} {L=tolower($0)} L ~ /avb.*(success|green)|dm-verity:.*(enabled|ready|using)/ {n++} END{if (e!="") {print "UNMEASURED avb_dmesg_lines=0 kernel log is not readable: " e; exit} if (NR==0) {print "UNMEASURED avb_dmesg_lines=0 dmesg returned no lines"; exit} print "avb_dmesg_lines=" n+0 " lines=" NR}''''
+safe_pattern = '^avb_dmesg_lines=[1-9]'
 level = "info"
 description = "Kernel logs should show AVB/verity success (if accessible)"
 remediation = "Verify dmesg access permissions. Reflash stock images if AVB/verity messages are absent."
@@ -225,7 +226,7 @@ null_is_safe = true
 id = "BOOT-VERITY-AVB-KCONFIG-001"
 category = "BOOT_SECURITY"
 label = "Kernel CONFIG_DM_VERITY_AVB Support"
-command = '''C=$( (zcat /proc/config.gz 2>/dev/null || gzip -dc /proc/config.gz 2>/dev/null) ); if [ -z "$C" ]; then echo "NOT_OBSERVABLE /proc/config.gz not readable"; else printf '%s\n' "$C" | grep -E 'CONFIG_DM_VERITY_AVB=' || echo absent; fi'''
+command = '''{ zcat /proc/config.gz 2>/dev/null || gzip -dc /proc/config.gz 2>/dev/null; } | awk 'BEGIN{n=0;f=0} {n++; if(/^CONFIG_DM_VERITY_AVB=/){f=1; print}} END{if(n==0) print "NOT_OBSERVABLE /proc/config.gz not readable"; else if(!f) print "CONFIG_DM_VERITY_AVB absent from a readable kernel config"}''''
 safe_pattern = "CONFIG_DM_VERITY_AVB=y"
 level = "info"
 description = "CONFIG_DM_VERITY_AVB lets the kernel invalidate the current slot on dm-verity corruption, required for AVB_HASHTREE_ERROR_MODE_RESTART_AND_INVALIDATE. 'absent' means /proc/config.gz is not exposed (common) - this is informational, not a failure."
@@ -316,7 +317,7 @@ remediation = "Audit the device in normal boot mode. Confirm fastbootd only acce
 category = "BOOT_SECURITY"
 id = "BOOT-FLASHTOOL-001"
 label = "Firmware Flashing Tools Present on the Running System"
-command = '''F=""; D=""; L=0; for d in /system/bin /system/xbin /system/sbin /sbin /su/bin /su/xbin /vendor/bin /vendor/xbin /product/bin /odm/bin /data/local/bin /data/local/xbin /data/local/tmp /debug_ramdisk /apex/*/bin; do if ls "$d" >/dev/null 2>&1; then L=$((L+1)); for n in $(ls -a "$d" 2>/dev/null | grep -E '^(fastboot|flash_image|nandwrite|nanddump|mtd_debug|flashtool|edl|emmc_appsboot)$'); do e=$(ls -ld "$d/$n" 2>/dev/null | awk '{print $1":"$3":"$4}'); [ -n "$e" ] && F="$F $d/$n=$e"; done; else ls "$d" 2>&1 | grep -qi 'permission denied' && D="$D $d"; fi; done; N=$(printf '%s\n' $F | grep -c .); DC=$(printf '%s\n' $D | grep -c .); if [ "$L" = "0" ]; then echo "UNMEASURED no executable directory listable"; elif [ "$N" = "0" ] && [ "$DC" != "0" ]; then echo "UNMEASURED flash_tool_binaries=0 but $DC director(ies) could not be read"; else echo "flash_tool_binaries=$N denied_dirs=$DC [$F]"; fi'''
+command = '''F=""; D=""; L=0; for d in /system/bin /system/xbin /system/sbin /sbin /su/bin /su/xbin /vendor/bin /vendor/xbin /product/bin /odm/bin /system_ext/bin /oem/bin /data/local/bin /data/local/xbin /data/local/tmp /debug_ramdisk /apex/*/bin; do if ls "$d" >/dev/null 2>&1; then L=$((L+1)); for n in $(ls -a "$d" 2>/dev/null | grep -E '^(fastboot|flash_image|nandwrite|nanddump|mtd_debug|flashtool|edl|emmc_appsboot)$'); do e=$(ls -ld "$d/$n" 2>/dev/null | awk '{print $1":"$3":"$4}'); [ -n "$e" ] && F="$F $d/$n=$e"; done; else ls "$d" 2>&1 | grep -qi 'permission denied' && D="$D $d"; fi; done; N=$(printf '%s\n' $F | grep -c .); DC=$(printf '%s\n' $D | grep -c .); if [ "$L" = "0" ]; then echo "UNMEASURED no executable directory listable"; elif [ "$N" = "0" ] && [ "$DC" != "0" ]; then echo "UNMEASURED flash_tool_binaries=0 but $DC director(ies) could not be read"; else echo "flash_tool_binaries=$N denied_dirs=$DC [$F]"; fi'''
 safe_pattern = '''^flash_tool_binaries=0\b'''
 level = "high"
 empty_is_safe = false

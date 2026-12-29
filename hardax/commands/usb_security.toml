@@ -59,44 +59,40 @@ remediation = "Disable MTP via 'settings put global mtp_enabled 0' to prevent fi
 
 [[checks]]
 category = "USB_SECURITY"
+id = "USB-SERIAL-001"
 label = "Serial Device Files Exposed"
-command = "ls /dev/tty* 2>/dev/null | grep -E 'ttyS|ttyUSB|ttyACM|ttyAMA|ttyMSM|ttyHS' | head -10"
-safe_pattern = "^$"
-level = "info"
-description = "Serial interfaces exposed to userspace - may allow debug console access if physical UART connected"
-remediation = "Restrict serial device permissions or disable unused UART interfaces in the kernel config."
-empty_is_safe = true
-
+command = '''L=$(ls /dev 2>/dev/null | wc -l); if [ "$L" -eq 0 ]; then echo "UNMEASURED serial_nodes=0 /dev is not listable"; else N=0; W=0; G=0; C=0; E=""; for p in $(ls -d /dev/tty* 2>/dev/null | grep -E '^/dev/tty(S|USB|ACM|AMA|MSM|HSL|HS|MT|C|GS|mxc|SAC|THS|RPMSG|FIQ|SC|LP|STM|XR|PS|AP|O)[0-9_]'); do S=$(stat -c '%a %U %G' "$p" 2>/dev/null); if [ -z "$S" ]; then continue; fi; N=$((N+1)); M=${S%% *}; R=$(echo "${S#* }" | tr ' ' ':'); M=${M#${M%???}}; OW=${M#??}; GW=${M#?}; GW=${GW%?}; V=""; case "$OW" in [2367]) W=$((W+1)); V="o+w";; esac; if [ -z "$V" ]; then case "$GW" in [2367]) G=$((G+1)); V="g+w";; esac; fi; if [ -n "$V" ]; then C=$((C+1)); if [ "$C" -le 10 ]; then E="$E $p=$M:$R($V)"; fi; fi; done; echo "serial_nodes=$N world_writable=$W group_writable=$G [$E]"; fi'''
+safe_pattern = 'world_writable=0\b'
+level = "high"
+description = "Enumerates serial character devices across every vendor naming family (ttyS, ttyUSB, ttyACM, ttyAMA, ttyMSM, ttyHS, ttyHSL, ttyMT, ttyC, ttyGS, ttymxc, ttySAC, ttyTHS, ttyRPMSG and others) and reports any a non-root context can write. A writable UART is a debug console or a modem AT command channel reachable without physical access. Presence alone is not the finding: mode and owner decide reachability, so a root-only node is counted and not reported. Group-writable nodes are listed as evidence without failing, because privileged groups such as radio and system are AOSP design. Reports UNMEASURED when /dev cannot be listed."
+remediation = "Restrict the node in ueventd.rc to root, or disable the unused UART in the kernel config. Remove console=ttyXX from the kernel command line on production builds."
 [[checks]]
 category = "USB_SECURITY"
+id = "USB-GPIOSYS-001"
 label = "GPIO Sysfs Exposed"
-command = "ls /sys/class/gpio/ 2>/dev/null | grep -v -E 'export|unexport'"
-safe_pattern = "^$"
-level = "info"
-description = "GPIO pins exported to userspace - apps can control hardware pins"
-remediation = "Unexport unused GPIO pins via 'echo <pin> > /sys/class/gpio/unexport' and restrict sysfs permissions."
-empty_is_safe = true
-
+command = '''O=$(ls -1 /sys/class/gpio/ 2>&1); case "$O" in *"No such file"*|*"not found"*) echo "gpio_sysfs_pins=0 interface=absent world_writable=0 []";; *"Permission denied"*) echo "UNMEASURED gpio_sysfs_pins=0 /sys/class/gpio is present but not listable";; *) N=0; W=0; G=0; C=0; E=""; for p in /sys/class/gpio/export /sys/class/gpio/unexport $(echo "$O" | grep -E '^gpio[0-9]+$' | sed 's|^|/sys/class/gpio/|'); do if [ ! -e "$p" ]; then continue; fi; S=$(stat -c '%a %U %G' "$p" 2>/dev/null); if [ -z "$S" ]; then continue; fi; N=$((N+1)); M=${S%% *}; R=$(echo "${S#* }" | tr ' ' ':'); M=${M#${M%???}}; OW=${M#??}; GW=${M#?}; GW=${GW%?}; V=""; case "$OW" in [2367]) W=$((W+1)); V="o+w";; esac; if [ -z "$V" ]; then case "$GW" in [2367]) G=$((G+1)); V="g+w";; esac; fi; if [ -n "$V" ]; then C=$((C+1)); if [ "$C" -le 10 ]; then E="$E $p=$M:$R($V)"; fi; fi; done; P=$(echo "$O" | grep -c -E '^gpio[0-9]+$'); echo "gpio_sysfs_pins=$P interface=present nodes_checked=$N world_writable=$W group_writable=$G [$E]";; esac'''
+safe_pattern = 'world_writable=0\b'
+level = "high"
+description = "Reports the exported pin count and the mode of the sysfs GPIO export and unexport files. A writable export lets any app claim an arbitrary pin, which on embedded boards reaches reset, write-protect and strap lines. Distinguishes three states that the previous probe collapsed into one: interface absent (clean, and normal on kernels 4.8 and later where the chardev ABI replaced sysfs), present and measured, and present but unreadable, which reports UNMEASURED rather than clean."
+remediation = "Unexport unused pins and restrict /sys/class/gpio to root in ueventd.rc. Prefer dropping CONFIG_GPIO_SYSFS, which is deprecated upstream."
 [[checks]]
 category = "USB_SECURITY"
+id = "USB-I2C-001"
 label = "I2C Bus Exposed"
-command = "ls /dev/i2c-* 2>/dev/null"
-safe_pattern = "^$"
-level = "info"
-description = "I2C bus accessible from userspace - can communicate with sensors/peripherals"
-remediation = "Restrict /dev/i2c-* permissions to root or remove kernel I2C chardev support if unused."
-empty_is_safe = true
-
+command = '''L=$(ls /dev 2>/dev/null | wc -l); if [ "$L" -eq 0 ]; then echo "UNMEASURED i2c_nodes=0 /dev is not listable"; else N=0; W=0; G=0; C=0; E=""; for p in /dev/i2c-* /dev/i2c/*; do if [ ! -e "$p" ]; then continue; fi; S=$(stat -c '%a %U %G' "$p" 2>/dev/null); if [ -z "$S" ]; then continue; fi; N=$((N+1)); M=${S%% *}; R=$(echo "${S#* }" | tr ' ' ':'); M=${M#${M%???}}; OW=${M#??}; GW=${M#?}; GW=${GW%?}; V=""; case "$OW" in [2367]) W=$((W+1)); V="o+w";; esac; if [ -z "$V" ]; then case "$GW" in [2367]) G=$((G+1)); V="g+w";; esac; fi; if [ -n "$V" ]; then C=$((C+1)); if [ "$C" -le 10 ]; then E="$E $p=$M:$R($V)"; fi; fi; done; echo "i2c_nodes=$N world_writable=$W group_writable=$G [$E]"; fi'''
+safe_pattern = 'world_writable=0\b'
+level = "high"
+description = "Counts I2C character devices under /dev/i2c-* and /dev/i2c/* and reports any a non-root context can write. A writable I2C node reaches every peripheral on the bus: EEPROMs holding calibration or key material, PMICs, touch controllers and secure elements. There is no AOSP configuration in which an I2C chardev is world-writable by design, so any such node is a finding. Reports UNMEASURED when /dev cannot be listed, so a refused enumeration is never read as no nodes."
+remediation = "Restrict /dev/i2c-* to root in ueventd.rc, or drop CONFIG_I2C_CHARDEV when userspace does not need bus access."
 [[checks]]
 category = "USB_SECURITY"
+id = "USB-SPI-001"
 label = "SPI Bus Exposed"
-command = "ls /dev/spidev* 2>/dev/null"
-safe_pattern = "^$"
-level = "info"
-description = "SPI bus accessible from userspace"
-remediation = "Restrict /dev/spidev* permissions to root or disable SPI chardev support in the kernel."
-empty_is_safe = true
-
+command = '''L=$(ls /dev 2>/dev/null | wc -l); if [ "$L" -eq 0 ]; then echo "UNMEASURED spi_nodes=0 /dev is not listable"; else N=0; W=0; G=0; C=0; E=""; for p in /dev/spidev* /dev/spi/*; do if [ ! -e "$p" ]; then continue; fi; S=$(stat -c '%a %U %G' "$p" 2>/dev/null); if [ -z "$S" ]; then continue; fi; N=$((N+1)); M=${S%% *}; R=$(echo "${S#* }" | tr ' ' ':'); M=${M#${M%???}}; OW=${M#??}; GW=${M#?}; GW=${GW%?}; V=""; case "$OW" in [2367]) W=$((W+1)); V="o+w";; esac; if [ -z "$V" ]; then case "$GW" in [2367]) G=$((G+1)); V="g+w";; esac; fi; if [ -n "$V" ]; then C=$((C+1)); if [ "$C" -le 10 ]; then E="$E $p=$M:$R($V)"; fi; fi; done; echo "spi_nodes=$N world_writable=$W group_writable=$G [$E]"; fi'''
+safe_pattern = 'world_writable=0\b'
+level = "high"
+description = "Counts SPI character devices under /dev/spidev* and /dev/spi/* and reports any a non-root context can write. A writable spidev node reaches the devices most often placed on SPI in embedded Android: boot and recovery flash, secure elements, fingerprint sensors and NFC controllers. Reports UNMEASURED when /dev cannot be listed, so a refused enumeration is never read as no nodes."
+remediation = "Restrict /dev/spidev* to root in ueventd.rc, or drop CONFIG_SPI_SPIDEV when userspace does not need bus access."
 [[checks]]
 category = "USB_SECURITY"
 label = "USB Gadget Controller"
@@ -109,12 +105,12 @@ remediation = "Disable USB gadget mode in kernel config if the device should not
 [[checks]]
 category = "USB_SECURITY"
 label = "Kernel Console Enabled"
-command = "cat /proc/cmdline 2>/dev/null | grep -oE 'console=[^ ]+'"
-safe_pattern = "^$"
+command = '''OUT=$(cat /proc/cmdline 2>&1); case "$OUT" in *"Permission denied"*) echo "UNMEASURED kernel_console not determined: /proc/cmdline is not readable by this shell";; *"No such file"*) echo "NOT_APPLICABLE /proc/cmdline is absent from this kernel";; "") echo "UNMEASURED kernel_console not determined: /proc/cmdline read as empty";; *) V=$(printf "%s\n" "$OUT" | grep -oE 'console=[^ ]+' | head -2 | tr '\n' ' ' | sed 's/ $//'); [ -z "$V" ] && echo "kernel_console=absent" || echo "kernel_console=$V";; esac'''
+safe_pattern = '''^kernel_console=absent$'''
 level = "warning"
 description = "Kernel boot console configured - debug output on serial port"
 remediation = "Remove 'console=' parameters from kernel cmdline in the bootloader config for production builds."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "USB_SECURITY"
@@ -168,7 +164,7 @@ remediation = "On a POS terminal, kiosk or embedded device that only charges, pi
 id = "USB-UVCDRV-001"
 category = "USB_SECURITY"
 label = "USB Video Class Driver Binding Surface"
-command = '''V=$(uname -r 2>/dev/null); C=""; OBS=0; if [ -r /proc/config.gz ]; then C=$(zcat /proc/config.gz 2>/dev/null | grep "^CONFIG_USB_VIDEO_CLASS="); OBS=1; fi; if [ -z "$C" ] && [ -n "$V" ] && [ -r "/boot/config-$V" ]; then C=$(grep "^CONFIG_USB_VIDEO_CLASS=" < "/boot/config-$V" 2>/dev/null); OBS=1; fi; if [ -z "$C" ] && [ -r /proc/config ]; then C=$(grep "^CONFIG_USB_VIDEO_CLASS=" < /proc/config 2>/dev/null); OBS=1; fi; L=$(grep -cE "^(uvcvideo) " /proc/modules 2>/dev/null | head -1); L=${L:-0}; D=$(find /vendor/lib/modules /vendor_dlkm/lib/modules /system/lib/modules /system_dlkm/lib/modules /odm/lib/modules /lib/modules -maxdepth 4 \( -name "uvcvideo.ko" \) 2>/dev/null | head -2 | tr "\n" " "); if [ "$L" != "0" ]; then echo "uvc_driver=ENABLED basis=loaded modules=$L"; exit 0; fi; case "$C" in *=y) echo "uvc_driver=ENABLED basis=builtin $C"; exit 0;; *=m) echo "uvc_driver=ENABLED basis=module $C"; exit 0;; esac; if [ -n "$D" ]; then echo "uvc_driver=ENABLED basis=ondisk $D"; exit 0; fi; if [ "$OBS" = "0" ] && [ ! -r /proc/modules ]; then echo "UNMEASURED kernel config unreadable and /proc/modules unreadable"; exit 0; fi; if [ "$OBS" = "0" ]; then echo "NOT_OBSERVABLE kernel config not readable, driver not loaded, no module file found"; exit 0; fi; echo "uvc_driver=DISABLED basis=config"'''
+command = '''V=$(uname -r 2>/dev/null); C=""; OBS=0; if [ -r /proc/config.gz ]; then C=$(zcat /proc/config.gz 2>/dev/null | grep "^CONFIG_USB_VIDEO_CLASS="); OBS=1; fi; if [ -z "$C" ] && [ -n "$V" ] && [ -r "/boot/config-$V" ]; then C=$(grep "^CONFIG_USB_VIDEO_CLASS=" < "/boot/config-$V" 2>/dev/null); OBS=1; fi; if [ -z "$C" ] && [ -r /proc/config ]; then C=$(grep "^CONFIG_USB_VIDEO_CLASS=" < /proc/config 2>/dev/null); OBS=1; fi; L=$(grep -cE "^(uvcvideo) " /proc/modules 2>/dev/null | head -1); L=${L:-0}; D=$(find /vendor/lib/modules /vendor_dlkm/lib/modules /system/lib/modules /system_dlkm/lib/modules /odm/lib/modules /odm_dlkm/lib/modules /lib/modules -maxdepth 4 \( -name "uvcvideo.ko" \) 2>/dev/null | head -2 | tr "\n" " "); if [ "$L" != "0" ]; then echo "uvc_driver=ENABLED basis=loaded modules=$L"; exit 0; fi; case "$C" in *=y) echo "uvc_driver=ENABLED basis=builtin $C"; exit 0;; *=m) echo "uvc_driver=ENABLED basis=module $C"; exit 0;; esac; if [ -n "$D" ]; then echo "uvc_driver=ENABLED basis=ondisk $D"; exit 0; fi; if [ "$OBS" = "0" ] && [ ! -r /proc/modules ]; then echo "UNMEASURED kernel config unreadable and /proc/modules unreadable"; exit 0; fi; if [ "$OBS" = "0" ]; then echo "NOT_OBSERVABLE kernel config not readable, driver not loaded, no module file found"; exit 0; fi; echo "uvc_driver=DISABLED basis=config"'''
 safe_pattern = "^(uvc_driver=DISABLED|NOT_OBSERVABLE)"
 level = "warning"
 empty_is_safe = false
@@ -182,7 +178,7 @@ risk_if_fail = "Kernel memory corruption from physical access, the primitive use
 id = "USB-SNDDRV-001"
 category = "USB_SECURITY"
 label = "USB Audio Class Driver Binding Surface"
-command = '''V=$(uname -r 2>/dev/null); C=""; OBS=0; if [ -r /proc/config.gz ]; then C=$(zcat /proc/config.gz 2>/dev/null | grep "^CONFIG_SND_USB_AUDIO="); OBS=1; fi; if [ -z "$C" ] && [ -n "$V" ] && [ -r "/boot/config-$V" ]; then C=$(grep "^CONFIG_SND_USB_AUDIO=" < "/boot/config-$V" 2>/dev/null); OBS=1; fi; if [ -z "$C" ] && [ -r /proc/config ]; then C=$(grep "^CONFIG_SND_USB_AUDIO=" < /proc/config 2>/dev/null); OBS=1; fi; L=$(grep -cE "^(snd_usb_audio) " /proc/modules 2>/dev/null | head -1); L=${L:-0}; D=$(find /vendor/lib/modules /vendor_dlkm/lib/modules /system/lib/modules /system_dlkm/lib/modules /odm/lib/modules /lib/modules -maxdepth 4 \( -name "snd-usb-audio.ko" -o -name "snd_usb_audio.ko" \) 2>/dev/null | head -2 | tr "\n" " "); if [ "$L" != "0" ]; then echo "usb_audio_driver=ENABLED basis=loaded modules=$L"; exit 0; fi; case "$C" in *=y) echo "usb_audio_driver=ENABLED basis=builtin $C"; exit 0;; *=m) echo "usb_audio_driver=ENABLED basis=module $C"; exit 0;; esac; if [ -n "$D" ]; then echo "usb_audio_driver=ENABLED basis=ondisk $D"; exit 0; fi; if [ "$OBS" = "0" ] && [ ! -r /proc/modules ]; then echo "UNMEASURED kernel config unreadable and /proc/modules unreadable"; exit 0; fi; if [ "$OBS" = "0" ]; then echo "NOT_OBSERVABLE kernel config not readable, driver not loaded, no module file found"; exit 0; fi; echo "usb_audio_driver=DISABLED basis=config"'''
+command = '''V=$(uname -r 2>/dev/null); C=""; OBS=0; if [ -r /proc/config.gz ]; then C=$(zcat /proc/config.gz 2>/dev/null | grep "^CONFIG_SND_USB_AUDIO="); OBS=1; fi; if [ -z "$C" ] && [ -n "$V" ] && [ -r "/boot/config-$V" ]; then C=$(grep "^CONFIG_SND_USB_AUDIO=" < "/boot/config-$V" 2>/dev/null); OBS=1; fi; if [ -z "$C" ] && [ -r /proc/config ]; then C=$(grep "^CONFIG_SND_USB_AUDIO=" < /proc/config 2>/dev/null); OBS=1; fi; L=$(grep -cE "^(snd_usb_audio) " /proc/modules 2>/dev/null | head -1); L=${L:-0}; D=$(find /vendor/lib/modules /vendor_dlkm/lib/modules /system/lib/modules /system_dlkm/lib/modules /odm/lib/modules /odm_dlkm/lib/modules /lib/modules -maxdepth 4 \( -name "snd-usb-audio.ko" -o -name "snd_usb_audio.ko" \) 2>/dev/null | head -2 | tr "\n" " "); if [ "$L" != "0" ]; then echo "usb_audio_driver=ENABLED basis=loaded modules=$L"; exit 0; fi; case "$C" in *=y) echo "usb_audio_driver=ENABLED basis=builtin $C"; exit 0;; *=m) echo "usb_audio_driver=ENABLED basis=module $C"; exit 0;; esac; if [ -n "$D" ]; then echo "usb_audio_driver=ENABLED basis=ondisk $D"; exit 0; fi; if [ "$OBS" = "0" ] && [ ! -r /proc/modules ]; then echo "UNMEASURED kernel config unreadable and /proc/modules unreadable"; exit 0; fi; if [ "$OBS" = "0" ]; then echo "NOT_OBSERVABLE kernel config not readable, driver not loaded, no module file found"; exit 0; fi; echo "usb_audio_driver=DISABLED basis=config"'''
 safe_pattern = "^(usb_audio_driver=DISABLED|NOT_OBSERVABLE)"
 level = "warning"
 empty_is_safe = false
@@ -191,3 +187,13 @@ description = "Scores whether the USB audio class driver will bind a device an a
 remediation = "On a fixed-function device, build without CONFIG_SND_USB_AUDIO, or blacklist snd-usb-audio and disable USB host mode. Where USB audio must work, restrict USB data while the device is locked."
 why = "A second pre-authentication descriptor parser reachable from the USB port, independent of the video class driver."
 risk_if_fail = "Kernel memory corruption or disclosure from physical access."
+
+[[checks]]
+category = "USB_SECURITY"
+id = "USB-GPIOCDEV-001"
+label = "GPIO Character Device Exposed"
+command = '''L=$(ls /dev 2>/dev/null | wc -l); if [ "$L" -eq 0 ]; then echo "UNMEASURED gpio_chardevs=0 /dev is not listable"; else N=0; W=0; G=0; C=0; E=""; for p in /dev/gpiochip*; do if [ ! -e "$p" ]; then continue; fi; S=$(stat -c '%a %U %G' "$p" 2>/dev/null); if [ -z "$S" ]; then continue; fi; N=$((N+1)); M=${S%% *}; R=$(echo "${S#* }" | tr ' ' ':'); M=${M#${M%???}}; OW=${M#??}; GW=${M#?}; GW=${GW%?}; V=""; case "$OW" in [2367]) W=$((W+1)); V="o+w";; esac; if [ -z "$V" ]; then case "$GW" in [2367]) G=$((G+1)); V="g+w";; esac; fi; if [ -n "$V" ]; then C=$((C+1)); if [ "$C" -le 10 ]; then E="$E $p=$M:$R($V)"; fi; fi; done; echo "gpio_chardevs=$N world_writable=$W group_writable=$G [$E]"; fi'''
+safe_pattern = 'world_writable=0\b'
+level = "high"
+description = "Counts /dev/gpiochip* character devices and reports any that a non-root context can write. The chardev ABI replaced sysfs GPIO in Linux 4.8 and is the interface present on current kernels, so a device can expose GPIO with no /sys/class/gpio directory at all. A writable gpiochip grants direct control of every line on that controller, including reset, write-protect and secure-boot strap pins on embedded boards. Reports UNMEASURED when /dev cannot be listed, so a refused enumeration is never read as no nodes."
+remediation = "Restrict /dev/gpiochip* to root in ueventd.rc, or drop CONFIG_GPIO_CDEV when userspace does not need line access."

@@ -8,7 +8,7 @@
   <a href="https://pypi.org/project/hardax/">
     <img src="https://img.shields.io/badge/python-3.11%20%7C%203.12-blue.svg" alt="Python 3.11 | 3.12">
   </a>
-  <img src="https://img.shields.io/badge/checks-873-orange.svg" alt="Checks">
+  <img src="https://img.shields.io/badge/checks-880-orange.svg" alt="Checks">
   <img src="https://img.shields.io/badge/categories-29-purple.svg" alt="Categories">
   <a href="https://github.com/V33RU/hardax/blob/main/LICENSE">
     <img src="https://img.shields.io/badge/license-MIT-red.svg" alt="License">
@@ -34,7 +34,7 @@
 
 ## Overview
 
-**HARDAX** (Hardening Audit eXaminer) is a comprehensive security configuration auditor for Android-based devices. It performs **873 security checks** across **29 categories** to identify misconfigurations, vulnerabilities, and security weaknesses.
+**HARDAX** (Hardening Audit eXaminer) is a comprehensive security configuration auditor for Android-based devices. It performs **880 security checks** across **29 categories** to identify misconfigurations, vulnerabilities, and security weaknesses.
 
 HARDAX is designed for:
 - **Security Researchers** - Penetration testing and vulnerability assessment
@@ -286,95 +286,119 @@ Hidden debug flags (prefix before other args):
 - [x] `--json-out` for machine-readable JSON output (v5.0.0)
 - [x] `--exit-code` for CI/CD integration, exit 0/1/2 (v5.0.0)
 - [x] Branch-protected `main` with PR workflow (v5.0.0)
-- [x] CI workflow validates every `commands/*.json` regex (v5.0.0)
-- [x] 20 new checks: mount-flag hardening, Restricted Settings, Allow 2G, Hotspot WPA, kernel entropy, Widevine DRM level, SELinux policy version, APK signature scheme, app permission audits, WebView SafeBrowsing and debug (v5.1.0)
+- [x] CI workflow validates every bundle regex (v5.0.0)
+- [x] 20 checks: mount flags, Restricted Settings, Allow 2G, Hotspot WPA, entropy, Widevine, SELinux policy version, APK signatures, WebView (v5.1.0)
 - [x] Lock Screen Timeout false-positive fix (v5.1.0)
-- [x] Pip-installable Python package, `pip install hardax` (v5.2.0)
+- [x] Pip-installable package, `pip install hardax` (v5.2.0)
 - [x] PyPI Trusted Publishing on every GitHub release (v5.2.1)
-- [x] 5 new SELinux checks from the 8ksec internals audit (v5.3.0)
-- [x] Supply-chain hardening: SHA-pinned actions + Sigstore attestations on every wheel (v5.3.1)
-- [x] Python 3.10 support (v5.3.3)
-- [x] Safe SSH host-key default restored, `--ssh-tofu` opt-in for CI / lab convenience (v5.3.3)
-- [x] 6 AVB metadata-integrity checks - VBMeta digest, hash algorithm, size, required libavb version, managed dm-verity error-mode policy, and CONFIG_DM_VERITY_AVB kernel support (v5.12.0)
-- [x] dm-verity `eio`/`panicking` false-positive fix: the AVB-recommended MANAGED_RESTART_AND_EIO mode is no longer flagged CRITICAL (v5.12.0)
-- [x] Baseline tamper detection: `--save-baseline` / `--baseline` compare integrity values (VBMeta digest/size, adbd SHA-256) and flag any change CRITICAL (v5.13.0)
-- [x] Android 17 Local Network Access (`ACCESS_LOCAL_NETWORK`) grant audit; dm-verity `restart` mode accepted; `/proc/bootconfig` (Android 12+) fallback on cmdline readers; verifiedbootstate=yellow (custom root of trust) surfaced as a distinct warning (v5.14.0)
-- [x] Dedicated `BIOMETRIC` category: fingerprint/face/strength/keyguard/auto-lock checks split out of `PRIVACY` into `biometric.json` (v5.15.0)
-- [x] Deterministic risk score (0-100) with grade, correlated attack chains and prioritised remediation, plus a `--profile` weighting flag (generic/pos/medical/kiosk/automotive/iot) (v5.10.0)
-- [x] pytest suite (engine, analysis, AI redaction, helpers, reporters) + formal `hardax/commands.schema.json` validated in CI (v5.16.0)
-- [x] Detailed XLSX report (Summary / Findings / Certificates / Analysis sheets) and richer HTML/CSV surfacing per-check technical context: why it matters, risk if failed, expected secure state, NIST/CIS mappings and tags (v5.17.0)
-- [x] Fix a Windows-only stdout/stderr encoding crash, a CSV unbounded-result bug, 9 `binary_hardening.json` shell-precedence bugs (PIE/canary/RELRO/NX/FORTIFY checks), and CLI visibility for redirected/logged runs and narrow terminals - all found by running HARDAX end-to-end against a real device (v5.18.0)
-- [x] CLI visual redesign: one rounded-corner box family reserved for panels that print once or redraw in place (banner, live HUD, final summary, final analysis), boxless hairline-rule category headers instead of a 3-line box repeated per category, a `❯_ HARDAX` wordmark, a strict two-role colour discipline (structure vs. severity), a guaranteed space between every status icon and its count (some terminal fonts render icons like ⚠ at double width), and terminal-width-aware truncation for `--show-commands` command/remediation lines so nothing needs horizontal scrolling - chosen from an independently-judged panel of 3 redesign directions and verified on both native Windows console and git-bash/mintty (v5.19.0)
-- [x] 10 new checks from a 2025-2026 Android security feature gap analysis: null cipher protection (A14+) and cellular identifier disclosure notifications (A16+) - the first cellular-security checks in `network.json`; Certificate Transparency platform flags (A16+); Private Space profile (A15+); Intrusion Logging / Advanced Protection service state (A16+); Advanced Protection subfeature audit and KeyMint post-quantum readiness (A17+); io_uring restriction and 16KB page-size build (kernel); pKVM/AVF protected-VM support (v5.20.0)
-- [x] 3 new exploited-in-the-wild CVE indicators: LANDFALL Samsung spyware chain (CVE-2025-21042/21043, CISA KEV, zero-click via DNG images, Samsung-gated), the December 2025 Framework zero-day pair (CVE-2025-48633/48572), and the June 2026 zero-interaction remote privesc (CVE-2025-48595); plus a fix to the Screenshot Prevention check which mistakenly read the unrelated `screensaver_enabled` setting instead of the DevicePolicyManager screen-capture-disabled policy (v5.21.0)
-- [x] 8 new detections for uncovered surfaces: hardware-backed keystore / KeyMint HAL presence (the root every other ATTESTATION claim depends on), remote key provisioning, Scudo/GWP-ASan allocator hardening, GKI kernel and module-loading restriction, Credential Manager / passkey provider, eSIM/eUICC provisioning, Sandboxed SDK Runtime, Health Connect (v5.22.0)
-- [x] Attestation spoofing detection: TrickyStore framework and its target/patch config, keybox key material on disk, KernelSU and APatch root frameworks, plus verified-boot state consistency (`ro.boot.verifiedbootstate` compared against `/proc/cmdline` and `/proc/bootconfig`, which `resetprop` cannot rewrite, so a mismatch is proof of forgery) (v6.0.0)
-- [x] New `KERNEL_DRIVERS` category (29th): non-standard world-writable device nodes, DSP/FastRPC exposure (the CVE-2024-43047 CISA KEV surface), DMA-BUF and legacy ION heaps, GPU and binder node permissions. Plus tracefs, procfs hidepid, native daemon capability sets, binder service inventory, hidden API enforcement, system-UID packages, priv-app allowlist, dalvik-cache writability, abstract unix and netlink socket inventories, and RPMB availability. `CVE-033` now probes the FastRPC node instead of reading only a patch date (v6.0.1)
-- [x] 16 kernel, filesystem and network hardening sysctls: unprivileged eBPF, SUID core dumps, protected FIFOs and regular files, magic SysRq, panic-on-oops, SGID binaries, world-writable executables, ICMP redirects (v4 and v6), source routing, SYN cookies, broadcast echo, reverse path filtering and IPv6 router advertisement acceptance (v6.0.1)
-- [x] 29 duplicate and dead checks removed, 7 false positives fixed. Three scored CRITICAL on every device: `$((` parsed as arithmetic expansion so the ADB loopback script never ran, three kernel checks turned a `zcat` error into a finding, and the patch-currency check failed a current patch wherever `date -d` was unavailable. Plus `grep '/system'` matching `/system_ext`, and `CONFIG_SECCOMP=Y` which could never match a lowercase kernel config (v6.0.1)
-- [x] `tests/test_command_hygiene.py`: 10 invariants pinning defect classes that shipped, including `sh -n` on every command, stderr redirected on optional path reads, failable checks must be capable of failing, no shared commands, no confusable labels, and config.gz checks must declare `NOT_OBSERVABLE` (v6.0.1)
-- [x] Engine reworked so a verdict carries its evidence. `ShellResult` keeps stdout, stderr and the exit status apart on all four transports; `safe_pattern` is matched against stdout only; a failed probe is routed to VERIFY and can no longer reach `empty_is_safe`; every result carries `evidence{stdout, stderr, exit_code, basis}`. On a real device SAFE verdicts fell from 524 to 351, and the 59 that had been produced by an error message fell to 0 (v6.2.0)
-- [x] Transport capability gate. A shell in a vendor SELinux domain can be root and still reach no binder service, which made every `dumpsys`/`pm`/`settings` check fail identically. Those are now reported NOT APPLICABLE with the reason, and checks carrying a non-binder fallback declare `binder_optional` so they still run (v6.2.0)
-- [x] Device-confirmed defect classes fixed: GNU regex extensions that bionic treats as literals (`\|` 31 checks, `\b` 14, `\s` 2), `ps -A` unsupported by BusyBox which silently disabled 12 critical malware detections, `find` over a tree it cannot fully read passing as clean, `grep -c` doubling its own count, `-exec grep` timing out the transport, counting checks treating empty as safe, unanchored port patterns, and a `#` comment inside a one-line `sh -c` script that never parsed (v6.2.0)
-- [x] Root and privilege inventory: init services configured to run as root with their binaries, Linux capabilities granted to init services, kernel taint state, unprivileged userfaultfd, kexec loading, ASLR entropy bits (v6.2.0)
-- [x] Hardware identity: SoC vendor and model, storage chip part number and firmware revision, UFS/eMMC wear and end-of-life state, dynamic partition inventory (v6.2.0)
-- [x] Report header carries the platform profile: kernel, ABI, build type, security patch, SELinux mode, verified boot state, bootloader lock, dm-verity mode, RAM and storage. The text, XLSX and HTML writers now share one field list, so a collected field cannot go unrendered (v6.2.0)
-- [x] Package install chain and remaining surfaces: exported components without permission, secret-code dialer receivers (OEM service menus), split APK and staged install sessions, APK signature scheme distribution, package rollback, biometric template storage, Gatekeeper lockout state, APEX active versions, filesystem repair tool permissions, eBPF network policy maps, Wi-Fi chipset firmware, USB-C port roles, secure boot fuse state, cgroup hierarchy, crash artifact accumulation, OTA signing certificates (AOSP test key detection), radio DIAG/AT interface exposure, property context labelling, boot mode and fastbootd, UWB, sensor privacy toggles, bugreport artifacts and metadata encryption (v6.1.0)
-- [x] Key material and algorithm reporting rather than presence alone. Verified boot now reports the signing algorithm, the root public key size read from the key blob itself, the hash-tree digest algorithm per vbmeta partition, and where the root of trust is held. File-based encryption reports the contents cipher separately from the filenames cipher, each scored by exactly one check. APK signature scheme v1-only packages are detected by parsing the ZIP central directory on the device, with no framework access required (v6.3.1)
-- [x] Configuration levers behind seven CISA-catalogued exploited vulnerabilities, scored as configuration rather than as patch level: `CONFIG_WATCH_QUEUE`, the bridge netfilter ebtables targets, the AF_ALG crypto socket family, the in-kernel TLS record layer, the USB video and USB audio class drivers, and the cgroup v1 `release_agent` file. Each reads the kernel config, the loaded module list and the module files on disk, so a driver that autoloads on first use is still reported (v6.4.0)
-- [x] Device node modes scored against the published AOSP baseline rather than against a guess. `system/core/rootdir/ueventd.rc` states the mode, user and group for every node the platform creates, which splits them into nodes AOSP makes world-writable on purpose (`/dev/kvm`, `/dev/vhost-vsock`, `/dev/dri/*`, the binder and ashmem family) and nodes it confines to a group. Only a departure from the second set is scored: the HID nodes `/dev/uhid`, `/dev/uinput` and `/dev/hidraw*`, and the wider sweep over `/dev/input/*`, `/dev/snd/*`, `/dev/graphics/*`, `/dev/dma_heap/*`, `/dev/bus/usb/*`, `tun`, `ppp`, `rtc0`, `hw_random` and `tty0`. The hypervisor guest-node check added in v6.4.0 is demoted to an inventory for the same reason, because AOSP ships `/dev/kvm` at 0666 by design and a check that failed on it reported a finding on every device supporting the Android Virtualization Framework. The world-writable node inventory's exclusion list was corrected to match the same source, so it no longer hides a loosened `/dev/uinput`, `/dev/snd/*` or `/dev/tty0`, and no longer fills with expected GPU nodes on Imagination and Vivante parts (v6.5.0)
-- [x] IOMMU DMA translation enforcement, covering seven issues across the 2026 bulletins under the Kernel IOMMU, Iommu, pKVM SMMU and pKVM SMMUv3 subcomponents. Passthrough gives every DMA-capable peripheral and accelerator the whole of physical memory. Read from four sources, naming which answered: the kernel command line, which overrides the compiled-in default at boot; the kernel config; the bound groups under `/sys/kernel/iommu_groups`, which is the runtime proof that translation is in effect rather than merely compiled in; and the strict or lazy TLB invalidation mode, reported as detail. A kernel with no IOMMU support reads clean, because absent SMMU hardware is not a configuration decision (v6.5.0)
-- [x] Platform inventory separated from the bill-of-materials claim it could not support. `pm list packages -f | wc -l` counts installed APKs and reaches no native component, so the two checks labelled SBOM are renamed for what they actually measure (`Installed Package Count`, `Native Library File Count`) and three checks were added for the version records the device genuinely publishes: installed package versionCodes, the VINTF vendor interface (manifest target-level, declared and registered HAL counts, VNDK and vendor API levels, which is the one versioned native component record Treble requires on device), and the conscrypt APEX version. Android ships BoringSSL rather than OpenSSL and BoringSSL carries no release version, so the APEX versionCode is the version of record for the TLS stack; scraping a version string out of `libcrypto.so` was tested and rejected, since the same probe returns nothing for zlib and wrong values for libcrypto. `PART-APEXVER-001` no longer truncates the apexservice reply to twelve lines, which had dropped conscrypt from the active version list on current builds, and now reports every module updated away from the factory build (v6.5.0)
-- [x] Verdicts that pass on no evidence, found by running every check twice: once against a tree it could read and once with the same paths at mode 000. Eleven reported a finding in the first case and SAFE in the second, on identical device state, purely because the read was refused. The mechanism is `safe_pattern: "^$"` plus `2>/dev/null`: the pattern is an undeclared equivalent of `empty_is_safe`, so every policy keyed on that flag exempted it, and the redirect had already discarded the stderr the engine needed to route the probe to VERIFY. 46 checks converted across seven probe shapes, each given the discriminator its own enumeration allows: a captured `ps` listing, a netstat or ss header, `Permission denied` separated from `No such file`, counted refusals during a tree walk, `mount` with `/proc/mounts` as a second source, a getprop liveness probe, and the existing binder-reply idiom. No verdict changes on a device that answers. Five dead checks were found in the process: `grep ':5555([^0-9]|$)'` is ERE syntax handed to a BRE grep, where `(` and `|` are literals, so Network ADB, Telnet, FTP, SSH and UPnP could not match an open port at all. The `netstat ... || ss ...` fallback also ran `ss` whenever `grep` found nothing, since grep exits 1 on no match, so it fired on the clean case rather than on a missing tool (v6.5.0)
-- [x] Check bundles moved from JSON to TOML. The 873 checks were unchanged: every value round-trips byte-identical, and the loader produces the same check list from either format, verified by comparing the SHA256 of the loaded objects. The reason is that shell and regex do not survive a JSON string intact: the bundles carried 5,494 escaped quotes and 360 commands over 200 characters on a single unbreakable line, so what a reviewer read was not what the device ran. TOML multi-line literal strings take both verbatim. `tomllib` is in the standard library, so this adds no dependency, but it raises the floor to Python 3.11; 3.10 reached end of life on 2026-10-01. YAML was rejected for this corpus because `safe_load` coerces values the checks depend on: a node mode of `0771` becomes the integer 505, and `no` and `off` become booleans. The loader still reads `*.json`, so an external `--json-dir` written for an earlier release keeps working (v6.5.0)
+- [x] 5 SELinux checks from the 8ksec internals audit (v5.3.0)
+- [x] SHA-pinned actions and Sigstore attestations on every wheel (v5.3.1)
+- [x] Python 3.10 support (v5.3.3, floor raised to 3.11 in v6.5.0)
+- [x] Safe SSH host-key default restored, `--ssh-tofu` opt-in (v5.3.3)
+- [x] Deterministic risk score with grade, attack chains and `--profile` weighting (v5.10.0)
+- [x] 6 AVB metadata-integrity checks: VBMeta digest, hash algorithm, size, libavb version, error-mode policy, kernel support (v5.12.0)
+- [x] dm-verity `eio`/`panicking` false-positive fix: MANAGED_RESTART_AND_EIO is the AVB-recommended mode, no longer CRITICAL (v5.12.0)
+- [x] Baseline tamper detection: `--save-baseline` / `--baseline` flag any changed integrity value CRITICAL (v5.13.0)
+- [x] Android 17 Local Network Access grant audit, `/proc/bootconfig` fallback, verifiedbootstate=yellow surfaced separately (v5.14.0)
+- [x] Dedicated `BIOMETRIC` category split out of `PRIVACY` (v5.15.0)
+- [x] pytest suite and formal `commands.schema.json` validated in CI (v5.16.0)
+- [x] XLSX report with Summary, Findings, Certificates and Analysis sheets, plus per-check context in HTML and CSV (v5.17.0)
+- [x] Windows encoding crash, CSV unbounded-result bug and 9 binary-hardening shell-precedence bugs, all found by running against a real device (v5.18.0)
+- [x] CLI redesign: one box family for panels that redraw in place, hairline category rules, two-role colour discipline (v5.19.0)
+- [x] 10 checks from a 2025-2026 feature gap analysis: null cipher protection, cellular identifier disclosure, Certificate Transparency, Private Space, Advanced Protection (v5.20.0)
+- [x] 3 exploited-in-the-wild CVE indicators: LANDFALL chain, the December 2025 Framework pair, the June 2026 zero-interaction privesc (v5.21.0)
+- [x] 8 detections: KeyMint HAL, remote key provisioning, Scudo/GWP-ASan, GKI and module loading, Credential Manager, eSIM, SDK Runtime, Health Connect (v5.22.0)
+- [x] Attestation spoofing detection: TrickyStore, keybox material on disk, KernelSU, APatch, and verified-boot state compared against cmdline and bootconfig (v6.0.0)
+- [x] New `KERNEL_DRIVERS` category: world-writable nodes, FastRPC, DMA-BUF and ION, GPU and binder node permissions, tracefs, hidepid, capability sets (v6.0.1)
+- [x] 16 kernel, filesystem and network sysctls: unprivileged eBPF, SUID dumps, SysRq, panic-on-oops, SGID, ICMP redirects, rp_filter, IPv6 RA (v6.0.1)
+- [x] 29 duplicate and dead checks removed, 7 false positives fixed, 3 of which scored CRITICAL on every device (v6.0.1)
+- [x] `tests/test_command_hygiene.py`: 10 invariants pinning defect classes that had already shipped (v6.0.1)
+- [x] Engine reworked so a verdict carries its evidence: stdout, stderr and exit status kept apart, a failed probe routed to VERIFY. SAFE fell from 524 to 351 on a real device (v6.2.0)
+- [x] Transport capability gate: a shell with no binder service reports NOT APPLICABLE with the reason instead of failing every `dumpsys` check identically (v6.2.0)
+- [x] Device-confirmed defect classes fixed: GNU regex extensions bionic treats as literals, `ps -A` unsupported by BusyBox, `grep -c` doubling its own count (v6.2.0)
+- [x] Root and privilege inventory: init services running as root, granted capabilities, taint state, userfaultfd, kexec, ASLR entropy (v6.2.0)
+- [x] Hardware identity: SoC vendor and model, storage part number and firmware, UFS/eMMC wear, dynamic partition inventory (v6.2.0)
+- [x] Report header carries the platform profile, with one shared field list across the text, XLSX and HTML writers (v6.2.0)
+- [x] Package install chain surfaces: exported components, secret-code receivers, split APKs, signature schemes, rollback, APEX versions, eBPF policy maps (v6.1.0)
+- [x] Key material and algorithm reporting rather than presence alone: signing algorithm, root key size read from the blob, per-partition digest algorithm (v6.3.1)
+- [x] Configuration levers behind seven CISA-catalogued exploited vulnerabilities, scored as configuration rather than as patch level (v6.4.0)
+- [x] Device node modes scored against `ueventd.rc`, the published AOSP baseline, so only a departure from it is a finding (v6.5.0)
+- [x] IOMMU DMA translation enforcement across seven 2026 bulletin issues, read from four sources that each name which answered (v6.5.0)
+- [x] Platform inventory separated from the bill-of-materials claim it could not support, and the two SBOM-labelled checks renamed for what they measure (v6.5.0)
+- [x] Check bundles moved from JSON to TOML, every value round-tripped byte-identical, so shell and regex no longer pass through JSON escaping (v6.5.0)
+- [x] 35 checks that hit ARG_MAX capturing a 1,914-entry mount table and reported SAFE from empty stdout, 12 of them critical (v6.5.0)
+- [x] 60 warning-level checks that read no output as secure, of which 5 had never run on any Android device (v6.5.0)
+- [x] 9 critical checks hunting keys, credentials, PHI and cardholder data reported SAFE while the walk was refused at 132 paths (v6.5.0)
+- [x] 24 socket probes moved to one awk pass over `netstat -an`: toybox ignores `-l`, and `grep`'s exit status fired the `||` fallback on the clean case (v6.5.0)
+- [x] 16 SELinux observability checks counted denials out of logs the shell cannot open; a zero is now qualified by `ro.logd.auditd` (v6.5.0)
+- [x] 3 kernel checks that read nothing and called it clean, now separating a refused read from a file that is absent (v6.5.0)
+- [x] The netstat fallback executor no longer discards a check's filter, which was silently returning the raw table to 17 checks (v6.5.0)
+- [x] `-xdev` removed from the three recursive privilege walks, where it pruned any nested mount and hid whole partitions (v6.5.0)
+- [x] Firmware partition coverage completed across 20 checks, from the four a phone mounts to all nine, for OEM POS, IoT and automotive layouts (v6.5.0)
+- [x] Mount-table integrity: tmpfs or overlayfs grafts inside a firmware partition, the CA trust store overlaid, a source device named after a root framework (v6.5.0)
+- [x] `/dev` checked against the AOSP first-stage baseline for nosuid, filesystem type and mode (v6.5.0)
+- [x] Hardware bus and node checks score node mode instead of presence, enumerating 14 serial nodes where the old filter matched 2 (v6.5.0)
+- [x] 4 checks that could not measure what they claimed, including `Writable System Partition` on a system-as-root device (v6.5.0)
+- [x] Bluetooth profile exposure read from the `Enabled Profile Services` block instead of a three-letter grep over the whole dump (v6.5.0)
+- [x] MediaTek detection moved off `ro.mediatek.platform`, which is empty on some MediaTek builds, onto `ro.board.platform` (v6.5.0)
+- [x] 3 warning checks that fired on every device, one of them matching three letters inside unrelated process names (v6.5.0)
+- [x] 3 checks whose verdict depended on which records were at the top of a dump, which moved the verdict between audits (v6.5.0)
+- [x] Dependency floors raised to paramiko 5.0 and cryptography 50.0, off CVE-2023-48795 and twenty-one other advisories (v6.5.0)
+- [x] 11 checks that reported a finding on a readable tree and SAFE on the same paths at mode 000, found by running every check twice (v6.5.0)
+- [x] The no-evidence invariant keyed on its own level set, widening the guarded population from 69 to 116 (v6.5.0)
 
 ### Open
 
 Grouped by theme. Order within a group is rough priority.
 
 #### Verification (highest priority)
-- [ ] **Run against a device with framework access.** 67 checks have never executed anywhere and 316 are gated on a transport without binder. A shell confined to a vendor SELinux domain reaches no binder service, so `dumpsys`, `pm`, `cmd` and `settings` cannot answer and those checks are reported NOT APPLICABLE rather than scored
-- [ ] Extend `tests/fixtures/device_outputs.json` with output captured from real devices across several OEMs, not only from reasoning about the shell
+- [ ] Run against a device with framework access. 333 of the 880 need a binder service and only 20 declare a non-binder fallback, so a shell in a vendor SELinux domain reports them NOT APPLICABLE rather than scoring them
+- [ ] Capture `tests/fixtures/device_outputs.json` output from real devices across several OEMs, not from one phone and reasoning about the shell
 
 #### Check metadata completeness
-- [ ] The remaining 70 checks on `EMPTY_IS_SECURE_BACKLOG` in `tests/test_command_hygiene.py`, 61 warning and 9 critical. Each still has the shape: it reads no output as secure while a `2>/dev/null` appears somewhere in the command. The list is deliberately conservative, because it costs nothing (it only gates new checks) while an optimistic list would hide real cases. Measuring them individually puts the genuinely blind count lower: all 9 of the criticals are `find` hunts that leave the walk's own stderr visible, so the engine already sees `Permission denied` and routes them to VERIFY. Confirm each before converting rather than converting on the shape alone, since the static signal does not distinguish a redirect on the enumeration from one on a later filter stage
-- [ ] Stable `id` on every check. Only 38% carry one, so reports are keyed on labels and a rename breaks downstream consumers
-- [ ] `baseline_key` on the boot and identity checks. Only 7 of 873 carry one, so `--save-baseline` watches almost nothing
-- [ ] `why` and `risk_if_fail` beyond the current 8%. The XLSX and HTML reports fall back to `description` for the rest
-- [ ] `expected_secure_state` beyond the current 2%, which is the field a Test ID / Component / Expected State methodology format needs
-- [ ] Collapse the seven severity levels. `low`, `medium` and `high` are historical and map onto the same three buckets as `info`, `warning` and `critical`
+- [x] Clear the critical and warning tiers of `EMPTY_IS_SECURE_BACKLOG`, which held 9 critical and 61 warning entries (v6.5.0)
+- [ ] The 23 that remain on that backlog, 22 info and 1 verify, each confirmed individually rather than converted on the static shape alone
+- [ ] The 30 on `RECAPTURED_DUMP_BACKLOG`, 6 critical and 4 warning, which recapture a dump large enough to hit ARG_MAX on a bigger device
+- [ ] 11 critical socket probes still pass `-l` to netstat, which toybox ignores, so they grep the whole connection table and cannot tell a listener from an outbound connection. They also recapture that table through `printf`, the ARG_MAX shape. No invariant covers the flag
+- [ ] Stable `id` on every check. 368 of 880 carry one, so reports are keyed on labels and a rename breaks downstream consumers
+- [ ] `baseline_key` on the boot and identity checks. 7 of 880 carry one, so `--save-baseline` watches almost nothing
+- [ ] `why` and `risk_if_fail` beyond the current 11%. The XLSX and HTML reports fall back to `description` for the rest
+- [ ] `expected_secure_state` beyond the current 24 checks, which is the field a Test ID / Component / Expected State format needs
+- [ ] Collapse the seven severity levels. `low`, `medium` and `high` map onto the same three buckets as `info`, `warning` and `critical`
+- [ ] Drop or implement the metadata the engine never reads: `requires_manual_review` (41), `nist_800_121` (30), `requires_root` (26), `type` (24), `platforms` (24), `cis_level` (17), `fail_pattern` (8), `notes` (4)
 
 #### Analysis features
-- [ ] Full scan-to-scan diff (compare two complete audits, surface all finding regressions; integrity-value baselines already shipped via `--baseline` in v5.13.0)
-- [ ] CVE correlation (map findings to relevant CVE IDs automatically)
-- [ ] Extend the CVE checks that read only a patch date to also probe the reachable attack surface, as `CVE-033` now does for FastRPC
+- [ ] Full scan-to-scan diff across two complete audits, surfacing every finding regression rather than only the baselined integrity values
+- [ ] CVE correlation, mapping findings to CVE IDs automatically
+- [ ] Extend the CVE checks that read only a patch date to probe the reachable surface, as `CVE-033` now does for FastRPC
 
 #### Additional security checks
-- [ ] TLS protocol minimum / cipher policy on the device
-- [ ] Wi-Fi Protected Management Frames (PMF) state
-- [ ] TrustZone / TEE OS specific version (beyond presence detection)
+- [ ] TLS protocol minimum and cipher policy on the device
+- [ ] Wi-Fi Protected Management Frames state
+- [ ] TrustZone / TEE OS version beyond presence detection
 - [ ] Hidden SSID hotspot detection
-- [ ] Samsung Knox Container / Workspace state
+- [ ] Samsung Knox container and workspace state
+- [ ] `/dev/watchdog` node mode, which no check covers and which is a reset primitive when writable
 - [ ] Deepen the domains still at a single check: eSIM/LPA, SMS/MMS, GNSS, Thread/Matter, HDCP, IMS/VoLTE, Bluetooth controller firmware
 
 #### Compliance mappings
-- [ ] CIS Android Benchmark v1.6.0: fill the remaining 11% to 100% coverage. The current claim is not independently verified
+- [ ] CIS Android Benchmark v1.6.0. 17 checks carry a `cis_id`; no coverage percentage is independently verified
 - [ ] OWASP MASVS / MSTG mapping per check
-- [ ] NIST 800-53 / 800-171 mapping per check (31 of 873 checks carry one today)
-- [ ] PCI-DSS 4.0 detailed mapping (POS terminals)
+- [ ] NIST 800-53 / 800-171 mapping per check. 39 of 880 carry one today
+- [ ] PCI-DSS 4.0 detailed mapping for POS terminals
 
 #### Tooling and ergonomics
 - [ ] Inline remediation suggestions in the HTML report
 - [ ] Multi-device parallel scanning
 - [ ] Plugin architecture for custom check loaders
-- [ ] Official Docker image with adb / paramiko / pyserial pre-installed
-- [ ] Web dashboard (Flask / FastAPI) for centralised audit storage and history
+- [ ] Official Docker image with adb, paramiko and pyserial pre-installed
+- [ ] Web dashboard for centralised audit storage and history
 
 #### Code quality
-- [ ] Split the 3200-line `hardax/__init__.py` into modules (transports, engine, reporters, cli). `ai.py` and `analysis.py` are already separate; the core is not
+- [ ] Split the 3,920-line `hardax/__init__.py` into transports, engine, reporters and cli. `ai.py` and `analysis.py` are already separate
 - [ ] Type hints throughout, clean under `mypy --strict`
-- [ ] macOS CI job. Windows was added in the pytest matrix; `pyproject.toml` also advertises macOS
+- [ ] macOS CI job. The pytest matrix covers Ubuntu and Windows; `pyproject.toml` also advertises macOS
 
 #### External integration
-- [ ] APK static analysis (apktool / jadx integration)
-- [ ] SARIF output (for GitHub code scanning and similar tools)
+- [ ] APK static analysis via apktool or jadx
+- [ ] SARIF output for GitHub code scanning

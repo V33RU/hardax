@@ -497,13 +497,14 @@ nist_800_121 = "§3.1"
 id = "BT-052"
 category = "BLUETOOTH"
 label = "BLE MAC Randomization Status"
-command = '''V=$(settings get global bluetooth_address_rotation_enabled 2>/dev/null); case "$V" in 1) echo Enabled;; 0) echo Disabled;; null) echo NotSupported;; "") echo "UNMEASURED settings get returned nothing";; *) echo "UNMEASURED unexpected value";; esac'''
-safe_pattern = "^Enabled$"
+command = '''V=$(settings get global bluetooth_address_rotation_enabled 2>/dev/null); case "$V" in 1) echo Enabled;; 0) echo Disabled;; null) echo "NOT_OBSERVABLE this build does not define bluetooth_address_rotation_enabled, so BLE address rotation was not established";; "") echo "UNMEASURED settings get returned nothing";; *) echo "UNMEASURED unexpected value";; esac'''
+safe_pattern = '''^Enabled$'''
 level = "high"
 description = "BLE MAC randomization must be enabled to prevent persistent device tracking."
 remediation = "Enable BLE MAC randomization: settings put global bluetooth_address_rotation_enabled 1."
 nist_800_53 = "SC-8(1), SI-12"
 nist_800_121 = "§6.2"
+empty_is_safe = false
 
 [[checks]]
 id = "BT-054"
@@ -521,7 +522,7 @@ nist_800_121 = "§3.2"
 id = "BT-055"
 category = "BLUETOOTH"
 label = "Active Connection Encryption"
-command = '''D=$(dumpsys bluetooth_manager 2>/dev/null); case "$D" in ""|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*|*"Found 0 services"*) echo "UNMEASURED dumpsys bluetooth_manager did not answer";; *) A=$(printf '%s\n' "$D" | grep -A 5 'Active Devices:' | grep 'Encrypted' | awk '{print $2}'); if [ -z "$A" ]; then echo "NO_ACTIVE_CONNECTIONS"; elif printf '%s\n' "$A" | grep -q 'false'; then echo FAIL; else echo PASS; fi;; esac'''
+command = '''dumpsys bluetooth_manager 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{d=1;exit} /Active Devices:/{a=NR;hdr=1} hdr && a && NR<=a+5 && /Encrypted/{seen=1; if(tolower($0) ~ /false/) bad=1} END{if(d||NR==0){print "UNMEASURED dumpsys bluetooth_manager did not answer"; exit} if(!hdr){print "NOT_OBSERVABLE this build publishes no Active Devices block in the bluetooth_manager dump"; exit} if(!seen){print "NO_ACTIVE_CONNECTIONS"; exit} print (bad?"FAIL":"PASS")}''''
 safe_pattern = "^(PASS|NO_ACTIVE_CONNECTIONS)$"
 level = "high"
 description = "All active Bluetooth connections must be encrypted (NIST SC-13)."
@@ -531,7 +532,7 @@ remediation = "Ensure all active connections are encrypted. Unpair and re-pair a
 id = "BT-056"
 category = "BLUETOOTH"
 label = "Secure Simple Pairing (SSP) Enabled"
-command = '''D=$(dumpsys bluetooth_manager 2>/dev/null); if [ -z "$D" ]; then echo UNMEASURED; elif printf '%s\n' "$D" | grep -qi 'Secure Simple Pairing.*Enabled'; then echo Enabled; else echo Disabled; fi'''
+command = '''dumpsys bluetooth_manager 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{d=1;exit} tolower($0) ~ /secure simple pairing/{seen=1; if(tolower($0) ~ /enabled/) f=1} END{if(d||NR==0){print "UNMEASURED dumpsys bluetooth_manager did not answer"; exit} if(!seen){print "NOT_OBSERVABLE this build publishes no Secure Simple Pairing field in the bluetooth_manager dump"; exit} print (f?"Enabled":"Disabled")}''''
 safe_pattern = "^Enabled$"
 level = "critical"
 description = "SSP must be enabled; otherwise legacy pairing is vulnerable to PIN brute‑force and KNOB downgrade attacks."
@@ -543,7 +544,7 @@ nist_800_121 = "§4.3"
 id = "BT-058"
 category = "BLUETOOTH"
 label = "Paired Devices Count"
-command = '''D=$(dumpsys bluetooth_manager 2>/dev/null); case "$D" in ""|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*|*"does not exist"*|*"Found 0 services"*) echo "UNMEASURED dumpsys bluetooth_manager did not answer";; *) printf '%s\n' "$D" | grep 'Bonded devices:' -A 10 | grep 'Device:' | wc -l;; esac'''
+command = '''dumpsys bluetooth_manager 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{d=1;exit} /Bonded devices:/{b=1;hdr=1;next} b && /^[[:space:]]*$/{b=0} b && /[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:/{c++} END{if(d||NR==0){print "UNMEASURED dumpsys bluetooth_manager did not answer"; exit} if(!hdr){print "UNMEASURED the bluetooth_manager dump has no Bonded devices block"; exit} print c+0}''''
 safe_pattern = "^0$"
 level = "warning"
 description = "Review all paired devices (AC-3)"
@@ -630,13 +631,14 @@ empty_is_safe = true
 id = "BT-069"
 category = "BLUETOOTH"
 label = "Link Key Strength (128-bit)"
-command = "dumpsys bluetooth_manager | grep -i -E 'Key Length|key.*len|enc.*key'"
-safe_pattern = ".*128.*|.*16 octets.*"
+command = '''dumpsys bluetooth_manager 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{d=1;exit} tolower($0) ~ /key length|16 octets/{seen=1; print} END{if(d||NR==0){print "UNMEASURED dumpsys bluetooth_manager did not answer"; exit} if(!seen) print "NOT_OBSERVABLE this build publishes no Bluetooth key-length field in the bluetooth_manager dump"}''''
+safe_pattern = '''128|16 octets'''
 level = "high"
 description = "Link encryption keys must be at least 128 bits; shorter keys are vulnerable to the KNOB attack."
 remediation = "Ensure 128-bit link keys. Apply security patches addressing CVE-2019-9506 (KNOB attack)."
 nist_800_53 = "SC-13, IA-5"
 nist_800_121 = "§4.4"
+empty_is_safe = false
 
 [[checks]]
 id = "BT-070"
@@ -654,13 +656,14 @@ nist_800_121 = "§6.3"
 id = "BT-071"
 category = "BLUETOOTH"
 label = "Exposed Profile: HID (Input Device)"
-command = '''D=$(dumpsys bluetooth_manager 2>/dev/null); case "$D" in ""|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*) echo "UNMEASURED dumpsys bluetooth_manager did not answer; see the HID role property checks";; *) printf '%s\n' "$D" | grep -i -E 'hid|HidService|InputDevice';; esac'''
-safe_pattern = "^$|.*null.*|.*Disconnected.*"
+command = '''dumpsys bluetooth_manager 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{d=1;exit} /^[[:space:]]*Enabled Profile Services:/{f=1;b=1;next} f && /^[[:space:]]*$/{f=0} f{gsub(/^[ \t]+|[ \t]+$/,""); if($0!="") svc[$0]=1} END{if(d||NR==0){print "UNMEASURED dumpsys bluetooth_manager did not answer"; exit} if(!b){print "UNMEASURED the bluetooth_manager dump has no Enabled Profile Services block"; exit} printf "hid_host=%s hid_device=%s\n", ("HidHostService" in svc)?"enabled":"not_enabled", ("HidDeviceService" in svc)?"enabled":"not_enabled"}''''
+safe_pattern = '''^hid_host=not_enabled hid_device=not_enabled$'''
 level = "critical"
 description = "HID should not be connected; otherwise keystroke injection and BlueBorne RCE (CVE-2017-0785) are possible."
 remediation = "Disable HID profile when no BT input devices are in use. Disconnect active HID sessions immediately."
 nist_800_53 = "CM-7, SI-3, AC-3"
 nist_800_121 = "§3.3"
+empty_is_safe = false
 
 [[checks]]
 id = "BT-072"
@@ -678,61 +681,66 @@ nist_800_121 = "§4.3"
 id = "BT-073"
 category = "BLUETOOTH"
 label = "Exposed Profile: MAP (Message Access)"
-command = "dumpsys bluetooth_manager | grep -i -E 'map|BluetoothMapService|MessageAccess'"
-safe_pattern = "^$|.*mState: 0.*"
+command = '''dumpsys bluetooth_manager 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{d=1;exit} /^[[:space:]]*Enabled Profile Services:/{f=1;b=1;next} f && /^[[:space:]]*$/{f=0} f{gsub(/^[ \t]+|[ \t]+$/,""); if($0!="") svc[$0]=1} END{if(d||NR==0){print "UNMEASURED dumpsys bluetooth_manager did not answer"; exit} if(!b){print "UNMEASURED the bluetooth_manager dump has no Enabled Profile Services block"; exit} print "map=" (("BluetoothMapService" in svc)?"enabled":"not_enabled")}''''
+safe_pattern = '''^map=not_enabled$'''
 level = "high"
 description = "MAP should be disconnected (mState: 0); otherwise SMS and 2FA codes are remotely readable."
 remediation = "Disable MAP profile: revoke message access for BT devices in Settings > Connected devices."
 nist_800_53 = "CM-7, AC-3, SI-12"
 nist_800_121 = "§3.3"
+empty_is_safe = false
 
 [[checks]]
 id = "BT-074"
 category = "BLUETOOTH"
 label = "Exposed Profile: OPP (File Transfer)"
-command = "dumpsys bluetooth_manager | grep -i -E 'opp|ObexPush'"
-safe_pattern = "^$|.*Disconnected.*"
+command = '''dumpsys bluetooth_manager 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{d=1;exit} /^[[:space:]]*Enabled Profile Services:/{f=1;b=1;next} f && /^[[:space:]]*$/{f=0} f{gsub(/^[ \t]+|[ \t]+$/,""); if($0!="") svc[$0]=1} END{if(d||NR==0){print "UNMEASURED dumpsys bluetooth_manager did not answer"; exit} if(!b){print "UNMEASURED the bluetooth_manager dump has no Enabled Profile Services block"; exit} print "opp=" (("BluetoothOppService" in svc)?"enabled":"not_enabled")}''''
+safe_pattern = '''^opp=not_enabled$'''
 level = "high"
 description = "OPP should be disconnected or not present; otherwise unsolicited file pushes (CVE-2018-9426) are possible."
 remediation = "Disable OPP profile. Block object push via BT settings or: setprop bluetooth.opp false."
 nist_800_53 = "CM-7, AC-3"
 nist_800_121 = "§3.3"
+empty_is_safe = false
 
 [[checks]]
 id = "BT-075"
 category = "BLUETOOTH"
 label = "Exposed Profile: PBAP (Phonebook)"
-command = "dumpsys bluetooth_manager | grep -i -E 'pbap|PhonebookAccess'"
-safe_pattern = "^$|.*Disconnected.*"
+command = '''dumpsys bluetooth_manager 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{d=1;exit} /^[[:space:]]*Enabled Profile Services:/{f=1;b=1;next} f && /^[[:space:]]*$/{f=0} f{gsub(/^[ \t]+|[ \t]+$/,""); if($0!="") svc[$0]=1} END{if(d||NR==0){print "UNMEASURED dumpsys bluetooth_manager did not answer"; exit} if(!b){print "UNMEASURED the bluetooth_manager dump has no Enabled Profile Services block"; exit} print "pbap=" (("BluetoothPbapService" in svc)?"enabled":"not_enabled")}''''
+safe_pattern = '''^pbap=not_enabled$'''
 level = "high"
 description = "PBAP should be disconnected; otherwise the full contacts database can be exfiltrated silently."
 remediation = "Disable PBAP: revoke phonebook access for BT devices in Settings > Connected devices."
 nist_800_53 = "CM-7, AC-3, MP-5"
 nist_800_121 = "§3.3"
+empty_is_safe = false
 
 [[checks]]
 id = "BT-076"
 category = "BLUETOOTH"
 label = "Exposed Profile: SAP (SIM Access)"
-command = "dumpsys bluetooth_manager | grep -i -E 'sap|SapService|SimAccess'"
-safe_pattern = "^$|.*Disconnected.*"
+command = '''dumpsys bluetooth_manager 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{d=1;exit} /^[[:space:]]*Enabled Profile Services:/{f=1;b=1;next} f && /^[[:space:]]*$/{f=0} f{gsub(/^[ \t]+|[ \t]+$/,""); if($0!="") svc[$0]=1} END{if(d||NR==0){print "UNMEASURED dumpsys bluetooth_manager did not answer"; exit} if(!b){print "UNMEASURED the bluetooth_manager dump has no Enabled Profile Services block"; exit} print "sap=" (("SapService" in svc)?"enabled":"not_enabled")}''''
+safe_pattern = '''^sap=not_enabled$'''
 level = "critical"
 description = "SAP should be disconnected; otherwise a remote device can fully control the SIM card."
 remediation = "Disable SAP profile immediately: setprop bluetooth.sap false. Remove SIM access for all BT devices."
 nist_800_53 = "CM-7, AC-3, SC-8"
 nist_800_121 = "§3.3"
+empty_is_safe = false
 
 [[checks]]
 id = "BT-077"
 category = "BLUETOOTH"
 label = "BLE UUID/Service Advertisement"
-command = "dumpsys bluetooth_manager | grep -iE 'advertis|uuid|service.*uuid'"
-safe_pattern = "^$"
+command = '''dumpsys bluetooth_manager 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{d=1;exit} /^[[:space:]]*mAdvertisingServiceUuids:/{adv=1; next} adv && /^[[:space:]]*$/{adv=0} adv && /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}/{n++} /Advertising[[:space:]]*:|isAdvertising|mAdvertising[[:space:]]*=/{if($0 ~ /true|enabled|ENABLED/) active=1} END{if(d||NR==0){print "UNMEASURED dumpsys bluetooth_manager did not answer"; exit} print "advertised_uuids=" n+0 " advertising_active=" (active?"yes":"no")}''''
+safe_pattern = '''^advertised_uuids=0 advertising_active=no$'''
 level = "medium"
 description = "No active BLE advertisements should be present; they leak device fingerprints even with MAC randomization."
 remediation = "Stop BLE advertisements when not needed. Review and disable advertising apps via BT developer options."
 nist_800_53 = "SC-8(1), CM-7"
 nist_800_121 = "§6.2"
+empty_is_safe = false
 
 [[checks]]
 id = "BT-078"
@@ -750,13 +758,14 @@ nist_800_121 = "§4.4"
 id = "BT-079"
 category = "BLUETOOTH"
 label = "Exposed Profile: PAN (Network Access)"
-command = "dumpsys bluetooth_manager | grep -iE 'pan|PanService|mTetherOn'"
-safe_pattern = ".*mTetherOn: false.*"
+command = '''dumpsys bluetooth_manager 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{d=1;exit} /^[[:space:]]*Enabled Profile Services:/{f=1;b=1;next} f && /^[[:space:]]*$/{f=0} f{gsub(/^[ \t]+|[ \t]+$/,""); if($0!="") svc[$0]=1} END{if(d||NR==0){print "UNMEASURED dumpsys bluetooth_manager did not answer"; exit} if(!b){print "UNMEASURED the bluetooth_manager dump has no Enabled Profile Services block"; exit} print "pan=" (("PanService" in svc)?"enabled":"not_enabled")}''''
+safe_pattern = '''^pan=not_enabled$'''
 level = "high"
 description = "PAN tethering (mTetherOn) must be false to prevent unauthorized network access and traffic interception."
 remediation = "Disable PAN tethering: Settings > Network > Tethering > Bluetooth tethering off."
 nist_800_53 = "CM-7, SC-7, AC-3"
 nist_800_121 = "§3.3"
+empty_is_safe = false
 
 [[checks]]
 id = "BT-080"
@@ -774,7 +783,7 @@ nist_800_121 = "§3.2"
 id = "BT-081"
 category = "BLUETOOTH"
 label = "Apps with BLUETOOTH_CONNECT Permission"
-command = '''D=$(dumpsys package 2>/dev/null); case "$D" in ""|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*|*"does not exist"*|*"Found 0 services"*) echo "UNMEASURED dumpsys package did not answer";; *) printf '%s\n' "$D" | grep -B5 'BLUETOOTH_CONNECT' | grep 'packageName' | sort -u | wc -l;; esac'''
+command = '''dumpsys package 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{d=1;exit} /^  Package \[/{match($0,/\[[^]]+\]/); pkg=substr($0,RSTART+1,RLENGTH-2)} /android\.permission\.BLUETOOTH_CONNECT: granted=true/{if(pkg!="") g[pkg]=1} /android\.permission\.BLUETOOTH_CONNECT/{any=1} END{if(d||NR==0){print "UNMEASURED dumpsys package did not answer"; exit} if(!any){print "UNMEASURED dumpsys package publishes no BLUETOOTH_CONNECT grant records"; exit} c=0; for(k in g) c++; print c}''''
 safe_pattern = "^[0-5]$"
 level = "medium"
 description = "Fewer than six apps should hold BLUETOOTH_CONNECT; over‑permissioned apps can expose MACs and connection states."

@@ -123,11 +123,12 @@ remediation = "Remove each listed certificate via Settings > Security > Trusted 
 [[checks]]
 category = "CERTIFICATE_AUDIT"
 label = "User-Installed Certificate List (all users)"
-command = '''R=$(find /data/misc/user -type f -path '*/cacerts-added/*' 2>&1); D=$(printf '%s\n' "$R" | grep -c 'Permission denied'); F=$(printf '%s\n' "$R" | grep -v 'Permission denied' | grep '^/' | head -20); N=$(printf '%s\n' "$F" | grep -c '^/'); if [ "${N:-0}" = "0" ] && [ "${D:-0}" != "0" ]; then echo "UNMEASURED user_certs=0 but ${D} path(s) denied while walking /data/misc/user"; exit 0; fi; printf '%s\n' "$F"'''
-safe_pattern = "^$"
+command = '''find /data/misc/user -type f -path '*/cacerts-added/*' 2>&1 | awk ' /^find: .*Permission denied/{d++; next}  /^find: .*No such file or directory/{next}  /^find: /{e++; if(e==1) msg=$0; next}  /^\//{n++; if(n<=20) l=l $0 " "} END{if(e+0>0){print "UNMEASURED user_certs=0 find did not run: " msg; exit} if(n+0==0 && d+0!=0){print "UNMEASURED user_certs=0 but " d+0 " path(s) denied while walking /data/misc/user"; exit} if(n+0==0){print "user_certs=0"; exit} print "user_certs=" n+0 " [" l "]"}''''
+safe_pattern = '''^user_certs=0$'''
 level = "critical"
 description = "List user-installed CA certificates across all users (should be empty)"
 remediation = "Delete listed certificate files or remove them via Settings for each user profile."
+empty_is_safe = false
 
 [[checks]]
 category = "CERTIFICATE_AUDIT"
@@ -196,11 +197,12 @@ remediation = "Install the com.android.conscrypt module if missing to ensure up-
 [[checks]]
 category = "CERTIFICATE_AUDIT"
 label = "Global Proxy Host"
-command = "settings get global global_http_proxy_host 2>/dev/null"
-safe_pattern = "^null$|^$"
+command = '''P=$(settings get global global_http_proxy_host 2>/dev/null); L=$(settings get global device_provisioned 2>/dev/null); if [ -z "$L" ]; then echo "UNMEASURED the settings provider did not answer"; exit 0; fi; case "$P" in ""|null) echo "global_proxy=none";; *) echo "global_proxy=set";; esac'''
+safe_pattern = '''^global_proxy=none$'''
 level = "warning"
 description = "Shows global HTTP proxy host configuration"
 remediation = '''Clear the global proxy host via "settings put global global_http_proxy_host null".'''
+empty_is_safe = false
 
 [[checks]]
 category = "CERTIFICATE_AUDIT"
@@ -234,3 +236,14 @@ level = "info"
 empty_is_safe = false
 description = "Inventory of installed APKs that carry a network security configuration, identified by the presence of its elements in the compiled resources. An app with a custom configuration has deliberately changed its TLS trust, cleartext or pinning behaviour away from the platform default, so these are the packages worth reviewing with a proper APK analyser. Whether each configuration weakens or strengthens the default cannot be determined from a device shell, because the boolean attribute values are not present as strings in the compiled resource."
 remediation = "Informational. Extract the listed APKs and decode their network security configuration with aapt or apkanalyzer to read the actual cleartextTrafficPermitted, certificateTransparency and trust-anchor values, which a shell cannot recover."
+
+[[checks]]
+category = "CERTIFICATE_AUDIT"
+label = "System CA Trust Store Overlaid by a Mount"
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk 'BEGIN{n=0} {n++; if($2=="on"){m=$3; t=$5} else {m=$2; t=$3}; sub(/[()]/,"",t); if(m ~ /\/(security\/)?cacerts(_google)?$/ && (t=="tmpfs"||t=="overlay")){c++; if(c<=4) l=l m "(" t ") "}} END{ if(n==0){print "UNMEASURED no mount table readable"; exit} sub(/ $/,"",l); print "ca_store_overlays=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = "^ca_store_overlays=0$"
+level = "critical"
+description = "The system CA trust store served by a tmpfs or overlayfs instead of by the read-only partition that should hold it. Replacing the trust store is how a CA is injected so that TLS to any host can be intercepted without the user accepting a warning, and it is invisible to the per-certificate listing checks because those read whatever the overlay presents. A legitimate store, including the updatable one in the Conscrypt APEX, is backed by an ext4 or f2fs image, never by tmpfs."
+remediation = "Enumerate the certificates the overlay presents and compare them against the partition's own store. Remove the overlay; a trust anchor added this way is trusted by every app that uses the platform TLS stack."
+why = "The certificate-listing checks read through the overlay, so they report the injected store as if it were genuine."
+risk_if_fail = "An attacker-controlled CA is trusted silently by every app using platform TLS, allowing full interception."

@@ -68,12 +68,12 @@ risk_if_fail = "Complete device compromise - any unprivileged process can gain r
 id = "CVE-007"
 category = "CVE_INDICATORS"
 label = "MTK Engineering Mode (Debug Backdoor)"
-command = "getprop ro.mediatek.platform 2>/dev/null && ls /dev/mtk* 2>/dev/null | head -5"
-safe_pattern = "^$"
+command = '''P=$(getprop ro.board.platform 2>/dev/null); H=$(getprop ro.hardware 2>/dev/null); M=$(getprop ro.mediatek.platform 2>/dev/null); S=$(getprop ro.build.version.sdk 2>/dev/null); if [ -z "$P$H$M" ] && [ -z "$S" ]; then echo "UNMEASURED getprop did not answer, so the silicon was not established"; exit 0; fi; if [ -z "$P$H$M" ]; then echo "UNMEASURED no platform property is set, so the silicon was not established"; exit 0; fi; case "$P$H$M" in *[Mm][Tt][0-9]*|*[Mm]edia[Tt]ek*|*[Mm][Tt][Kk]*) ;; *) echo "not_mediatek platform=${P:-unset} hardware=${H:-unset}"; exit 0;; esac; N=$(ls -d /dev/mtk* 2>/dev/null | tr "\n" " "); if [ -z "$N" ]; then echo "mediatek_no_mtk_nodes platform=${P:-unset}"; else echo "mediatek_mtk_nodes platform=${P:-unset} nodes=[${N% }]"; fi'''
+safe_pattern = '''^(not_mediatek|mediatek_no_mtk_nodes)'''
 level = "verify"
 description = "MediaTek platform detected. Verify MTK engineering mode is disabled and check for mtk-su vulnerability (affected Helio P35/P60/G90 and others)."
 remediation = "Check if MTK engineering mode is disabled. Ensure MediaTek security patch applied (2020-04 or later for affected chipsets)."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 id = "CVE-008"
@@ -123,12 +123,12 @@ empty_is_safe = false
 id = "CVE-012"
 category = "CVE_INDICATORS"
 label = "Qualcomm msm_perf / perf Privilege Escalation (CVE-2019-10567)"
-command = "ls /dev/msm_perf 2>/dev/null || ls /dev/energy-awareness 2>/dev/null"
-safe_pattern = "^$"
+command = '''OUT=$(ls -d /dev/msm_perf /dev/energy-awareness 2>&1); N=$(printf "%s\n" "$OUT" | grep -c "^/"); D=$(printf "%s\n" "$OUT" | grep -c "Permission denied"); [ -z "$N" ] && N=0; [ -z "$D" ] && D=0; if [ "$N" = "0" ] && [ "$D" != "0" ]; then echo "UNMEASURED msm_perf_nodes=0 but the path was denied"; else echo "msm_perf_nodes=$N"; fi'''
+safe_pattern = '''^msm_perf_nodes=0$'''
 level = "warning"
 description = "Qualcomm performance driver devices (/dev/msm_perf) have had privilege escalation vulnerabilities. Verify patches applied."
 remediation = "Apply Qualcomm security updates and Android Security Bulletin patches for your chipset."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 id = "CVE-013"
@@ -166,10 +166,10 @@ empty_is_safe = true
 [[checks]]
 category = "CVE_INDICATORS"
 label = "WebView Debugging Enabled (debug.webview)"
-command = "getprop debug.webview.debug 2>/dev/null; getprop persist.webview.debug 2>/dev/null"
-safe_pattern = "^(|0|false)$"
+command = '''A=$(getprop debug.webview.debug 2>/dev/null); B=$(getprop persist.webview.debug 2>/dev/null); L=$(getprop ro.build.version.sdk 2>/dev/null); if [ -z "$L" ]; then echo "UNMEASURED getprop did not answer"; exit 0; fi; case "$A$B" in "") echo "webview_debug=unset";; *1*|*true*) echo "webview_debug=enabled a=${A:-unset} b=${B:-unset}";; *) echo "webview_debug=disabled a=${A:-unset} b=${B:-unset}";; esac'''
+safe_pattern = '''^webview_debug=(unset|disabled)'''
 level = "warning"
-empty_is_safe = true
+empty_is_safe = false
 null_is_safe = true
 description = "When debug.webview.debug or the equivalent setWebContentsDebuggingEnabled is on, any chrome://inspect client can attach to in-app WebViews, expose the DOM, and run arbitrary JavaScript in the app's context. Should be off in production, especially for payment and IoT control UIs that use WebView."
 remediation = "Disable WebView debugging in production builds. Remove WebView.setWebContentsDebuggingEnabled(true) from app code, and ensure debug.webview.debug is not set."

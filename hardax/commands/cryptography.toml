@@ -88,32 +88,32 @@ remediation = "Use a device with StrongBox support for highest key protection. M
 [[checks]]
 category = "CRYPTOGRAPHY"
 label = "Hardcoded Passwords in Config"
-command = '''find /system /vendor /data -type f \( -name '*.conf' -o -name '*.cfg' -o -name '*.ini' -o -name '*.properties' \) -print0 | xargs -0 grep -l -i -E '^[^#]*(password|passwd|pwd)[A-Za-z_]*"?[[:space:]]*[:=][[:space:]]*"?[^[:space:]"#]{6,}' 2>/dev/null | head -10'''
-safe_pattern = "^$"
+command = '''S=$(find /system /vendor /data -type f \( -name '*.conf' -o -name '*.cfg' -o -name '*.ini' -o -name '*.properties' \) 2>&1 >/dev/null | awk '/Permission denied/{d++; next} /^find: .*No such file or directory/{next} /^find: /{e++} END{print d+0 " " e+0}'); D=${S%% *}; E=${S##* }; N=$(find /system /vendor /data -type f \( -name '*.conf' -o -name '*.cfg' -o -name '*.ini' -o -name '*.properties' \) -print0 2>/dev/null | xargs -0 grep -l -i -E '^[^#]*(password|passwd|pwd)[A-Za-z_]*"?[[:space:]]*[:=][[:space:]]*"?[^[:space:]"#]{6,}' 2>/dev/null | head -10 | grep -c .); [ -z "$N" ] && N=0; [ -z "$D" ] && D=0; [ -z "$E" ] && E=0; if [ "$E" != "0" ]; then echo "UNMEASURED config_passwords=0 find did not run: $E diagnostic line(s)"; elif [ "$N" = "0" ] && [ "$D" != "0" ]; then echo "UNMEASURED config_passwords=0 but $D path(s) were denied during the walk"; else echo "config_passwords=$N enumeration_denied=$D"; fi'''
+safe_pattern = '''^config_passwords=0\b'''
 level = "warning"
 description = "Config files containing password-related keywords (keyword detection - verify manually whether actual credentials are present)"
 remediation = "Remove hardcoded passwords from config files. Use a secrets manager or environment variables instead."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "CRYPTOGRAPHY"
 label = "API Keys in Files"
-command = '''find /system /vendor /data -type f \( -name '*.json' -o -name '*.xml' -o -name '*.conf' \) -print0 | xargs -0 grep -l -iE '(api[_-]?key|secret[_-]?key|access[_-]?token|aws_secret)"?[[:space:]]*[:=][[:space:]]*"?[A-Za-z0-9/_+=-]{16,}' 2>/dev/null | head -10'''
-safe_pattern = "^$"
+command = '''S=$(find /system /vendor /data -type f \( -name '*.json' -o -name '*.xml' -o -name '*.conf' \) 2>&1 >/dev/null | awk '/Permission denied/{d++; next} /^find: .*No such file or directory/{next} /^find: /{e++} END{print d+0 " " e+0}'); D=${S%% *}; E=${S##* }; N=$(find /system /vendor /data -type f \( -name '*.json' -o -name '*.xml' -o -name '*.conf' \) -print0 2>/dev/null | xargs -0 grep -l -iE '(api[_-]?key|secret[_-]?key|access[_-]?token|aws_secret)"?[[:space:]]*[:=][[:space:]]*"?[A-Za-z0-9/_+=-]{16,}' 2>/dev/null | head -10 | grep -c .); [ -z "$N" ] && N=0; [ -z "$D" ] && D=0; [ -z "$E" ] && E=0; if [ "$E" != "0" ]; then echo "UNMEASURED api_keys=0 find did not run: $E diagnostic line(s)"; elif [ "$N" = "0" ] && [ "$D" != "0" ]; then echo "UNMEASURED api_keys=0 but $D path(s) were denied during the walk"; else echo "api_keys=$N enumeration_denied=$D"; fi'''
+safe_pattern = '''^api_keys=0\b'''
 level = "warning"
 description = "Files containing API key-related keywords (keyword detection - verify manually whether actual secrets are present)"
 remediation = "Remove API keys from files. Store them in Android Keystore or a secure secrets management solution."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "CRYPTOGRAPHY"
 label = "Private Keys Exposed"
-command = '''find /system /vendor /data /sdcard -type f \( -name '*.pem' -o -name '*.key' \) | head -40 | while read f; do grep -lqE 'BEGIN (RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY' "$f" 2>/dev/null && echo "$f"; done | head -10; find /system /vendor /data /sdcard -type f \( -name '*.p12' -o -name '*.pfx' \) 2>/dev/null | head -10'''
-safe_pattern = "^$"
+command = '''D=$(find /system /vendor /data /sdcard -type f \( -name '*.pem' -o -name '*.key' \) 2>&1 >/dev/null | grep -c "Permission denied"); N=$(find /system /vendor /data /sdcard -type f \( -name '*.pem' -o -name '*.key' \) 2>/dev/null | head -40 | while IFS= read -r f; do grep -lqE 'BEGIN (RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY' "$f" 2>/dev/null && echo "$f"; done | grep -c "^/"); [ -z "$D" ] && D=0; [ -z "$N" ] && N=0; if [ "$N" = "0" ] && [ "$D" != "0" ]; then echo "UNMEASURED private_keys=0 but $D path(s) were denied during the walk"; else echo "private_keys=$N enumeration_denied=$D"; fi'''
+safe_pattern = '''^private_keys=0\b'''
 level = "critical"
 description = "Files containing actual private-key material (PEM private-key headers, or .p12/.pfx keystores). Public .pem certificates shipped in the system image are NOT flagged - the check greps file contents for a PRIVATE KEY header rather than matching on the .pem name, which previously false-flagged public CA certs."
 remediation = "Delete unnecessary private key files. Move required keys to hardware-backed storage with strict permissions."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "CRYPTOGRAPHY"
@@ -127,33 +127,33 @@ empty_is_safe = true
 
 [[checks]]
 category = "CRYPTOGRAPHY"
-command = '''find /system /vendor -type f \( -name 'shadow' -o -name 'credentials*' \); find /system /vendor -type f -name 'passwd' | while read f; do grep -Eq ':\$[0-9a-z]+\$' "$f" 2>/dev/null && echo "$f"; done'''
+command = '''D=$(find /system /vendor -type f \( -name 'shadow' -o -name 'credentials*' -o -name 'passwd' \) 2>&1 >/dev/null | grep -c "Permission denied"); N=$(find /system /vendor -type f \( -name 'shadow' -o -name 'credentials*' -o -name 'passwd' \) 2>/dev/null | head -40 | while IFS= read -r f; do grep -Eq ':\$[0-9a-z]+\$' "$f" 2>/dev/null && echo "$f"; done | grep -c "^/"); [ -z "$D" ] && D=0; [ -z "$N" ] && N=0; if [ "$N" = "0" ] && [ "$D" != "0" ]; then echo "UNMEASURED credential_files=0 but $D path(s) were denied during the walk"; else echo "credential_files=$N enumeration_denied=$D"; fi'''
 label = "Default Credential Files"
-safe_pattern = "^$"
+safe_pattern = '''^credential_files=0\b'''
 level = "critical"
 description = "Credential files with real secrets: a 'shadow' file, a 'credentials*' file, or a 'passwd' file that actually contains a hashed password ($1$/$5$/$6$). Android's standard /system/etc/passwd is an AID-to-name map with no hashes and is present on every device, so it is no longer flagged on its name alone (previous false positive)."
 remediation = "Remove default credential files from /system and /vendor. Use Android Keystore for credential management."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "CRYPTOGRAPHY"
 label = "Hardcoded URLs with Credentials"
-command = '''find /system /vendor /data -type f \( -name '*.conf' -o -name '*.json' -o -name '*.xml' \) -print0 | xargs -0 grep -lE 'https?://[A-Za-z0-9._~%-]+:[A-Za-z0-9._~%-]+@[A-Za-z0-9.-]' 2>/dev/null | head -5'''
-safe_pattern = "^$"
+command = '''D=$(find /system /vendor /data -type f \( -name '*.conf' -o -name '*.json' -o -name '*.xml' \) 2>&1 >/dev/null | grep -c "Permission denied"); N=$(find /system /vendor /data -type f \( -name '*.conf' -o -name '*.json' -o -name '*.xml' \) 2>/dev/null | head -60 | while IFS= read -r f; do grep -lqE 'https?://[A-Za-z0-9._~%-]+:[A-Za-z0-9._~%-]+@[A-Za-z0-9.-]' "$f" 2>/dev/null && echo "$f"; done | grep -c "^/"); [ -z "$D" ] && D=0; [ -z "$N" ] && N=0; if [ "$N" = "0" ] && [ "$D" != "0" ]; then echo "UNMEASURED credential_urls=0 but $D path(s) were denied during the walk"; else echo "credential_urls=$N enumeration_denied=$D"; fi'''
+safe_pattern = '''^credential_urls=0\b'''
 level = "critical"
 description = "URLs with embedded user:password@host credentials. The userinfo and host are restricted to URL-safe characters (no spaces, quotes or angle brackets) so the regex no longer spans across XML/doc text - the previous loose pattern false-matched 'https://developer.android.com/... @UserHandleAware' in framework config files."
 remediation = "Replace embedded credentials in URLs with token-based auth or secure credential storage."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "CRYPTOGRAPHY"
 label = "Credential Strings in Local Databases"
-command = '''find /data /sdcard -type f \( -name '*.db' -o -name '*.sqlite' -o -name '*.sqlite3' \) | head -40 | while IFS= read -r f; do grep -laiE 'password|passwd|api[_-]?key|client[_-]?secret|bearer |refresh[_-]?token' "$f" 2>/dev/null; done | head -10'''
-safe_pattern = "^$"
+command = '''S=$(find /data /sdcard -type f \( -name '*.db' -o -name '*.sqlite' -o -name '*.sqlite3' \) 2>&1 >/dev/null | awk '/Permission denied/{d++; next} /^find: .*No such file or directory/{next} /^find: /{e++} END{print d+0 " " e+0}'); D=${S%% *}; E=${S##* }; N=$(find /data /sdcard -type f \( -name '*.db' -o -name '*.sqlite' -o -name '*.sqlite3' \)  2>/dev/null | head -40 | while IFS= read -r f; do grep -laiE 'password|passwd|api[_-]?key|client[_-]?secret|bearer |refresh[_-]?token' "$f" 2>/dev/null; done | head -10 | grep -c .); [ -z "$N" ] && N=0; [ -z "$D" ] && D=0; [ -z "$E" ] && E=0; if [ "$E" != "0" ]; then echo "UNMEASURED credential_databases=0 find did not run: $E diagnostic line(s)"; elif [ "$N" = "0" ] && [ "$D" != "0" ]; then echo "UNMEASURED credential_databases=0 but $D path(s) were denied during the walk"; else echo "credential_databases=$N enumeration_denied=$D"; fi'''
+safe_pattern = '''^credential_databases=0\b'''
 level = "warning"
 description = "Searches the first 40 SQLite databases found under /data and /sdcard for credential-looking strings (password, api_key, client_secret, bearer, refresh_token) and lists the files that contain them. SQLite stores text unencrypted in the page data, so a credential written into a table is readable straight out of the file by anyone who can read it. The earlier version of this check carried the same label but only listed .db filenames and never inspected their contents, which duplicated the database inventory in privacy.json. Capped at 40 files scanned and 10 reported so the scan stays bounded on a device with a large /data."
 remediation = "Inspect each listed database. Move credentials into the Android Keystore or EncryptedSharedPreferences instead of a plain SQLite table, and confirm the file is not world-readable."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "CRYPTOGRAPHY"

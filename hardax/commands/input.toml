@@ -78,23 +78,23 @@ remediation = "Review voice input service in Settings > Apps. Disable or revoke 
 [[checks]]
 category = "INPUT"
 label = "No 3rd party keyboards installed"
-command = "pm list packages -3 2>/dev/null | grep -i -E 'keyboard|input|ime' | grep -v -E 'com.android|com.google|com.samsung'"
-safe_pattern = "^$"
+command = '''N=$(pm list packages 2>/dev/null | grep -c "^package:"); [ -z "$N" ] && N=0; if [ "$N" = "0" ]; then echo "UNMEASURED pm list packages returned no packages"; exit 0; fi; C=$(pm list packages -3 2>/dev/null | sed "s/^package://" | grep -iE "keyboard|input|ime" | grep -vE "com\.android|com\.google|com\.samsung" | head -10 | grep -c .); [ -z "$C" ] && C=0; echo "thirdparty_keyboards=$C of $N packages"'''
+safe_pattern = '''^thirdparty_keyboards=0 '''
 level = "warning"
 description = "Third-party keyboards can log keystrokes"
 remediation = "Uninstall third-party keyboard apps via Settings > Apps or use adb uninstall <package-name>."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 id = "INPUT-IME-INTERNET-001"
 category = "INPUT"
 label = "Enabled IMEs Holding INTERNET Permission"
-command = '''IMES=$(settings get secure enabled_input_methods 2>/dev/null | tr ':' '\n' | sed 's|/.*||' | sort -u | grep -v '^$' | grep -vE '^(com\.google\.android|com\.android|com\.samsung|com\.sec\.android)'); HITS=''; for pkg in $IMES; do if dumpsys package "$pkg" 2>/dev/null | grep -q 'android.permission.INTERNET'; then HITS="$HITS $pkg"; fi; done; echo $HITS | sed 's/^ //''''
-safe_pattern = "^$"
+command = '''RAW=$(settings get secure enabled_input_methods 2>/dev/null); L=$(settings get global device_provisioned 2>/dev/null); if [ -z "$L" ]; then echo "UNMEASURED the settings provider did not answer"; exit 0; fi; case "$RAW" in ""|null) echo "UNMEASURED enabled_input_methods is not set, so no IME list was read"; exit 0;; esac; T=$(printf "%s\n" "$RAW" | tr ":" "\n" | sed "s|/.*||" | sort -u | grep -c .); IMES=$(printf "%s\n" "$RAW" | tr ":" "\n" | sed "s|/.*||" | sort -u | grep -v "^$" | grep -vE "^(com\.google\.android|com\.android|com\.samsung|com\.sec\.android)"); [ -z "$T" ] && T=0; if [ -z "$IMES" ]; then echo "thirdparty_ime_internet=0 of $T enabled IMEs (all are platform packages)"; exit 0; fi; C=0; for pkg in $IMES; do if dumpsys package "$pkg" 2>/dev/null | grep -q "android.permission.INTERNET"; then C=$((C+1)); fi; done; echo "thirdparty_ime_internet=$C of $T enabled IMEs"'''
+safe_pattern = '''^thirdparty_ime_internet=0 '''
 level = "warning"
 description = "Enumerates enabled third-party input methods (IMEs) and reports the ones that declare android.permission.INTERNET. A keyboard with network access can exfiltrate keystrokes (passwords, PHI, card data). Pre-installed Google/Samsung/AOSP IMEs are excluded because they legitimately hold INTERNET for cloud features and would otherwise fire on every consumer device. A non-empty result means a sideloaded or third-party keyboard can reach the network - investigate it."
 remediation = "Disable network-capable IMEs in Settings > System > Languages and input > On-screen keyboard, or uninstall them. For locked-down deployments use an offline-only keyboard with no INTERNET permission."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 id = "INPUT-KBD-LAYOUT-001"

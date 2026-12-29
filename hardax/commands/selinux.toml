@@ -116,7 +116,7 @@ category = "SELINUX"
 label = "selinuxfs appears mounted"
 platforms = ["android", "linux"]
 type = "assert"
-command = '''M=$(cat /proc/mounts 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED /proc/mounts unreadable"; elif printf '%s\n' "$M" | grep -Eq "(^|[^[:alnum:]_])selinuxfs([^[:alnum:]_]|$)"; then echo MOUNTED; else echo NOT_MOUNTED; fi'''
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk 'BEGIN{n=0} {n++; if($0 ~ /(^|[^[:alnum:]_])selinuxfs([^[:alnum:]_]|$)/) f=1} END{if(n==0) print "UNMEASURED no mount table readable"; else print (f?"MOUNTED":"NOT_MOUNTED")}''''
 safe_pattern = "^MOUNTED$"
 fail_pattern = "^NOT_MOUNTED$"
 level = "warning"
@@ -130,7 +130,7 @@ category = "SELINUX"
 label = "Current shell has an SELinux context (id -Z)"
 platforms = ["android", "linux"]
 type = "evidence"
-command = "sh -c 'if command -v id >/dev/null 2>&1; then id -Z 2>/dev/null || echo NO_CONTEXT; else echo NO_ID; fi'"
+command = '''C=$(id -Z 2>/dev/null); if [ -z "$C" ]; then C=$(cat /proc/self/attr/current 2>/dev/null | tr -d "\0"); fi; if [ -n "$C" ]; then echo "shell_context=$C"; elif [ -d /sys/fs/selinux ]; then echo "UNMEASURED shell_context=none selinuxfs is mounted but no context could be read for this shell"; else echo "shell_context=none selinuxfs=absent"; fi'''
 safe_pattern = ".*"
 level = "info"
 requires_root = false
@@ -143,7 +143,7 @@ category = "SELINUX"
 label = "Process contexts available (ps -eZ)"
 platforms = ["android", "linux"]
 type = "evidence"
-command = "sh -c 'if command -v ps >/dev/null 2>&1; then ps -eZ 2>/dev/null | head -n 15; else echo NO_PS; fi'"
+command = '''ps -eZ 2>/dev/null | awk 'NR>1 {t++; if ($1 ~ /^[a-z_]+:[a-z_]+:/) {n++; d[$1]++}} END{if (NR==0) {print "UNMEASURED labelled_processes=0 ps -eZ produced no listing"; exit} if (t+0==0) {print "UNMEASURED labelled_processes=0 ps -eZ listed no processes"; exit} k=0; for (x in d) k++; print "labelled_processes=" n+0 " of " t+0 " distinct_domains=" k}''''
 safe_pattern = ".*"
 level = "info"
 requires_root = false
@@ -156,7 +156,7 @@ category = "SELINUX"
 label = "setenforce present (and not blocked)"
 platforms = ["android", "linux"]
 type = "evidence"
-command = "sh -c 'command -v setenforce >/dev/null 2>&1 && echo PRESENT || echo MISSING'"
+command = '''P=$(command -v setenforce); if [ -n "$P" ]; then echo "setenforce=$P"; else echo "setenforce=absent"; fi'''
 safe_pattern = ".*"
 level = "info"
 requires_root = false
@@ -169,7 +169,7 @@ category = "SELINUX"
 label = "getsebool available (Linux SELinux booleans)"
 platforms = ["linux"]
 type = "evidence"
-command = "sh -c 'if command -v getsebool >/dev/null 2>&1; then echo PRESENT; getsebool -a 2>/dev/null | head -n 20; else echo MISSING; fi'"
+command = '''P=$(command -v getsebool); if [ -z "$P" ]; then echo "getsebool=absent"; else N=$(getsebool -a 2>/dev/null | grep -c " --> "); if [ "$N" -eq 0 ]; then echo "UNMEASURED selinux_booleans=0 getsebool at $P returned no boolean listing"; else echo "selinux_booleans=$N basis=$P"; fi; fi'''
 safe_pattern = ".*"
 level = "info"
 requires_root = false
@@ -182,7 +182,7 @@ category = "SELINUX"
 label = "semodule list available (installed policy modules)"
 platforms = ["linux"]
 type = "evidence"
-command = "sh -c 'if command -v semodule >/dev/null 2>&1; then semodule -l 2>/dev/null | head -n 30; else echo NO_SEMODULE; fi'"
+command = '''P=$(command -v semodule); if [ -z "$P" ]; then echo "semodule=absent"; else N=$(semodule -l 2>/dev/null | grep -c .); if [ "$N" -eq 0 ]; then echo "UNMEASURED policy_modules=0 semodule at $P returned no module listing"; else echo "policy_modules=$N basis=$P"; fi; fi'''
 safe_pattern = ".*"
 level = "info"
 requires_root = false
@@ -195,7 +195,7 @@ category = "SELINUX"
 label = "Android: count SELinux denials in logcat (avc:)"
 platforms = ["android"]
 type = "evidence"
-command = '''sh -c 'if command -v logcat >/dev/null 2>&1; then c=$(logcat -b all -T 1000 -d 2>/dev/null | grep -ci "avc:"); echo "AVC_LOGCAT_COUNT=$c"; else echo NO_LOGCAT; fi''''
+command = '''if ! logcat -b all -d -t 1 >/dev/null 2>&1; then echo "UNMEASURED avc_logcat=0 logcat did not run"; else logcat -b all -d -t 20000 2>/dev/null | awk -v A="$(getprop ro.logd.auditd)" '/adbd.*service requested/ {next} /avc:[ \t]+(denied|granted)/{a++} /permissive=1/{p++} END{if (NR==0) {print "UNMEASURED avc_logcat=0 logcat returned no lines"; exit} if (a+0==0 && A=="false") {print "UNMEASURED avc_logcat=0 ro.logd.auditd=false so logd never constructs LogAudit and no AVC record reaches the main or events buffer; lines=" NR; exit} print "avc_logcat=" a+0 " permissive_avc=" p+0 " auditd_forwarding=" (A=="" ? "default_true" : A) " lines=" NR}'; fi'''
 safe_pattern = ".*"
 level = "info"
 requires_root = false
@@ -208,7 +208,7 @@ category = "SELINUX"
 label = "Android: count SELinux denials in dmesg (avc:)"
 platforms = ["android"]
 type = "evidence"
-command = '''sh -c 'if command -v dmesg >/dev/null 2>&1; then c=$(dmesg 2>/dev/null | grep -ci "avc:"); echo "AVC_DMESG_COUNT=$c"; else echo NO_DMESG; fi''''
+command = '''dmesg 2>&1 | awk '/Permission denied|Operation not permitted|klogctl/ {e=$0} /avc:[ \t]+(denied|granted)/{a++} /permissive=1/{p++} END{if (e!="") {print "UNMEASURED avc_dmesg=0 kernel log is not readable: " e; exit} if (NR==0) {print "UNMEASURED avc_dmesg=0 dmesg returned no lines"; exit} print "avc_dmesg=" a+0 " permissive_avc=" p+0 " lines=" NR}''''
 safe_pattern = ".*"
 level = "info"
 requires_root = false
@@ -221,7 +221,7 @@ category = "SELINUX"
 label = "Android: previous-boot denials via pstore console-ramoops (if present)"
 platforms = ["android"]
 type = "evidence"
-command = '''sh -c 'ls /sys/fs/pstore/console-ramoops* >/dev/null 2>&1 || { echo NO_PSTORE; exit 0; }; c=$(cat /sys/fs/pstore/console-ramoops* 2>/dev/null | grep -ci "avc:"); echo "AVC_PSTORE_COUNT=$c"''''
+command = '''O=$(ls /sys/fs/pstore/ 2>&1); case "$O" in *"Permission denied"*) echo "UNMEASURED avc_pstore=0 /sys/fs/pstore is not readable";; *"No such file"*|*"not found"*) echo "avc_pstore=0 pstore=absent";; *) if ls /sys/fs/pstore/console-ramoops* >/dev/null 2>&1; then cat /sys/fs/pstore/console-ramoops* 2>/dev/null | awk '/avc:[ \t]+(denied|granted)/{a++} /permissive=1/{p++} END{if (NR==0) {print "UNMEASURED avc_pstore=0 console-ramoops is present but produced no lines"; exit} print "avc_pstore=" a+0 " permissive_avc=" p+0 " lines=" NR}'; else echo "avc_pstore=0 pstore=present console-ramoops=absent"; fi;; esac'''
 safe_pattern = ".*"
 level = "info"
 requires_root = true
@@ -234,7 +234,7 @@ category = "SELINUX"
 label = "Android: live kernel log denials via /proc/kmsg (short sample)"
 platforms = ["android"]
 type = "evidence"
-command = '''sh -c 'if [ -r /proc/kmsg ]; then (timeout 2 cat /proc/kmsg 2>/dev/null || true) | grep -i "avc:" | head -n 20; else echo NO_KMSG; fi''''
+command = '''if [ -r /proc/kmsg ]; then timeout 2 cat /proc/kmsg 2>/dev/null | awk '/avc:[ \t]+(denied|granted)/{a++} /permissive=1/{p++} END{if (NR==0) {print "UNMEASURED avc_kmsg=0 a 2s sample of the live stream returned no lines, which says nothing about denials before the sample"; exit} print "avc_kmsg=" a+0 " permissive_avc=" p+0 " lines=" NR " window=2s"}'; else E=$(timeout 2 cat /proc/kmsg 2>&1 >/dev/null); case "$E" in *"Permission denied"*|*"Operation not permitted"*) echo "UNMEASURED avc_kmsg=0 /proc/kmsg is not readable: $E";; *"No such file"*) echo "avc_kmsg=0 kmsg=absent";; *) echo "UNMEASURED avc_kmsg=0 /proc/kmsg could not be sampled: $E";; esac; fi'''
 safe_pattern = ".*"
 level = "info"
 requires_root = true
@@ -247,7 +247,7 @@ category = "SELINUX"
 label = "Linux: kernel log AVC count via journalctl (if available)"
 platforms = ["linux"]
 type = "evidence"
-command = '''sh -c 'if command -v journalctl >/dev/null 2>&1; then c=$(journalctl -k 2>/dev/null | grep -ci "avc:" ); echo "AVC_JOURNALCTL_COUNT=$c"; else echo NO_JOURNALCTL; fi''''
+command = '''P=$(command -v journalctl); if [ -z "$P" ]; then echo "journalctl=absent"; else journalctl -k --no-pager 2>&1 | awk '/No journal files|Permission denied|Failed to/ {e=$0} /avc:[ \t]+(denied|granted)/{a++} /permissive=1/{p++} END{if (e!="") {print "UNMEASURED avc_journalctl=0 journalctl could not read the kernel log: " e; exit} if (NR==0) {print "UNMEASURED avc_journalctl=0 journalctl returned no lines"; exit} print "avc_journalctl=" a+0 " permissive_avc=" p+0 " lines=" NR}'; fi'''
 safe_pattern = ".*"
 level = "info"
 requires_root = false
@@ -260,7 +260,7 @@ category = "SELINUX"
 label = "Linux: audit.log AVC count (if audit log exists)"
 platforms = ["linux"]
 type = "evidence"
-command = '''sh -c 'if [ -r /var/log/audit/audit.log ]; then c=$(grep -ci "avc:" /var/log/audit/audit.log 2>/dev/null); echo "AVC_AUDITLOG_COUNT=$c"; else echo NO_AUDIT_LOG; fi''''
+command = '''F=/var/log/audit/audit.log; if [ -r "$F" ]; then awk '/avc:[ \t]+(denied|granted)/{a++} /permissive=1/{p++} END{print "avc_auditlog=" a+0 " permissive_avc=" p+0 " lines=" NR}' "$F"; elif [ -e "$F" ]; then echo "UNMEASURED avc_auditlog=0 $F exists but is not readable"; elif [ -d /var/log/audit ]; then echo "UNMEASURED avc_auditlog=0 /var/log/audit exists but audit.log could not be reached inside it"; else echo "avc_auditlog=0 audit_log=absent"; fi'''
 safe_pattern = ".*"
 level = "info"
 requires_root = true
@@ -273,7 +273,7 @@ category = "SELINUX"
 label = "Linux: ausearch recent AVC events (if ausearch exists)"
 platforms = ["linux"]
 type = "evidence"
-command = "sh -c 'if command -v ausearch >/dev/null 2>&1; then ausearch -m avc -ts recent 2>/dev/null | head -n 40; else echo NO_AUSEARCH; fi'"
+command = '''P=$(command -v ausearch); if [ -z "$P" ]; then echo "ausearch=absent"; else ausearch -m avc -ts recent 2>&1 | awk '/no matches/ {m=1} /Permission denied|insufficient|Error/ {e=$0} /avc:[ \t]+(denied|granted)/{a++} /permissive=1/{p++} END{if (m) {print "avc_ausearch=0 ausearch=no matches in the recent window"; exit} if (e!="") {print "UNMEASURED avc_ausearch=0 ausearch failed: " e; exit} if (NR==0) {print "UNMEASURED avc_ausearch=0 ausearch returned no lines"; exit} print "avc_ausearch=" a+0 " permissive_avc=" p+0 " lines=" NR}'; fi'''
 safe_pattern = ".*"
 level = "info"
 requires_root = true
@@ -286,7 +286,7 @@ category = "SELINUX"
 label = "Linux: auditd service active (systemd systems)"
 platforms = ["linux"]
 type = "evidence"
-command = "sh -c 'if command -v systemctl >/dev/null 2>&1; then systemctl is-active auditd 2>/dev/null || true; else echo NO_SYSTEMCTL; fi'"
+command = '''P=$(command -v systemctl); if [ -z "$P" ]; then echo "systemctl=absent"; else S=$(systemctl is-active auditd 2>/dev/null); if [ -z "$S" ]; then echo "UNMEASURED auditd_state=unknown systemctl is-active returned nothing for auditd"; else echo "auditd_state=$S"; fi; fi'''
 safe_pattern = ".*"
 level = "info"
 requires_root = false
@@ -325,8 +325,8 @@ category = "SELINUX"
 label = "No Individual Permissive Domains"
 platforms = ["android", "linux"]
 type = "assert"
-command = '''sh -c 'if command -v semanage >/dev/null 2>&1; then out=$(semanage permissive -l 2>/dev/null); [ -z "$out" ] && echo CLEAN || echo "$out"; elif [ -r /sys/fs/selinux/policy ]; then out=$(getprop | grep -i permissive 2>/dev/null); [ -z "$out" ] && echo CLEAN || echo "$out"; else echo NO_TOOL; fi''''
-safe_pattern = "^(CLEAN|NO_TOOL)$"
+command = '''if command -v semanage >/dev/null 2>&1; then N=$(semanage permissive -l 2>/dev/null | grep -cE "^[a-z][a-z0-9_]*_t[[:space:]]*$"); echo "permissive_domains=$N basis=semanage"; elif command -v seinfo >/dev/null 2>&1; then N=$(seinfo --permissive 2>/dev/null | grep -cE "^[[:space:]]+[a-z]"); echo "permissive_domains=$N basis=seinfo"; else echo "UNMEASURED permissive_domains=0 neither semanage nor seinfo is present, so the permissive domains in the loaded policy cannot be enumerated from an unprivileged shell"; fi'''
+safe_pattern = '^permissive_domains=0\b'
 level = "warning"
 requires_root = false
 description = "A device can report global Enforcing mode while individual critical domains (e.g. untrusted_app, shell) are set permissive. semanage permissive -l lists them on Linux; getprop permissive hint on Android. NO_TOOL = tool not available, not a failure."
@@ -373,8 +373,8 @@ risk_if_fail = "Apps on the same device may be able to read each other's data wh
 [[checks]]
 category = "SELINUX"
 label = "No per-domain permissive denials recorded in dmesg"
-command = '''sh -c 'if command -v dmesg >/dev/null 2>&1; then c=$(dmesg 2>/dev/null | grep -ci "permissive=1"); echo "PERMISSIVE_AVC_COUNT=$c"; else echo NO_DMESG; fi''''
-safe_pattern = "^(PERMISSIVE_AVC_COUNT=0|NO_DMESG)$"
+command = '''dmesg 2>&1 | awk '/Permission denied|Operation not permitted|klogctl/ {e=$0} /permissive=1/ {p++} END{if (e!="") {print "UNMEASURED permissive_avc=0 kernel log is not readable: " e; exit} if (NR==0) {print "UNMEASURED permissive_avc=0 dmesg returned no lines"; exit} print "permissive_avc=" p+0 " lines=" NR}''''
+safe_pattern = '^permissive_avc=0\b'
 level = "warning"
 empty_is_safe = false
 null_is_safe = false
@@ -406,3 +406,13 @@ level = "info"
 empty_is_safe = false
 description = "Counts the SELinux property context definitions and how many map to default_prop. Android's property service enforces write access by SELinux label, so a property left at the catch-all default_prop label is writable by any domain the policy grants default_prop write to, which is usually broader than intended. Vendor-added properties that control privileged behaviour and are left unlabelled are a recurring source of privilege escalation through init service triggers. Reported as an inventory because a nonzero default_prop count is normal and only a policy reviewer can judge which entries matter."
 remediation = "Give every vendor property an explicit SELinux type rather than leaving it at default_prop, and confirm no property that triggers an init action is writable by an untrusted domain."
+
+[[checks]]
+category = "SELINUX"
+id = "SEL-AUDITFWD-001"
+label = "SELinux Audit Records Are Forwarded to a Readable Log"
+command = '''S=$(getprop ro.build.version.sdk); if [ -z "$S" ]; then echo "UNMEASURED audit_forwarding=unknown getprop returned nothing for ro.build.version.sdk, so no property on this device can be read"; else A=$(getprop ro.logd.auditd); M=$(getprop ro.logd.auditd.main); E=$(getprop ro.logd.auditd.events); D=$(getprop ro.logd.auditd.dmesg); echo "audit_forwarding=${A:-default_true} main=${M:-default_true} events=${E:-default_true} dmesg=${D:-default_true}"; fi'''
+safe_pattern = 'audit_forwarding=(true|default_true)'
+level = "warning"
+description = "Reports whether logd forwards kernel SELinux audit records into a log an auditor can read. AOSP logd/main.cpp reads ro.logd.auditd with a default of true and constructs LogAudit only when it is true, so a build setting it false stops AVC records reaching the main and events buffers entirely; ro.logd.auditd.main and ro.logd.auditd.events are read inside the LogAudit constructor and have no effect once the object is never built. This matters because dmesg is denied to the shell uid on a user build, so logcat is the only AVC source an unprivileged auditor has: with forwarding off there is no readable denial trail at all, and every avc counter in this category reports a zero that is not evidence. Probes ro.build.version.sdk first, because an unset property and a property a denial hid are indistinguishable through getprop."
+remediation = "Leave ro.logd.auditd unset, or set it to true, so logd starts its audit listener. Keep ro.logd.auditd.main or ro.logd.auditd.events enabled so records land in a buffer logcat can read."

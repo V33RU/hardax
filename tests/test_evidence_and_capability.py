@@ -255,6 +255,8 @@ import contextlib
 import io
 import re
 import subprocess
+import tempfile
+import pathlib
 import sys
 from conftest import load_all_checks, REPO_ROOT
 
@@ -726,7 +728,14 @@ def test_suid_binary_is_now_a_finding_not_an_inventory(tmp_path):
         f = d / name
         f.write_text("")
         os.chmod(str(f), mode)
-    cmd = chk["command"].replace("/system /vendor /product /odm /apex /data", str(d))
+    # The walk derives extra start points from /proc/mounts so that -xdev
+    # cannot prune a nested mount. Point the static list at the fixture and
+    # blank the derived list, so the test exercises the walk, not the host.
+    cmd = chk["command"].replace(
+        "/system /system/system_ext /system_ext /vendor /product /odm /oem"
+        " /vendor_dlkm /system_dlkm /odm_dlkm /data", str(d))
+    cmd = re.sub(r"N=\$\(cat /proc/mounts.*?head -120\);", 'N="";', cmd)
+    assert str(d) in cmd and 'N="";' in cmd, "substitution anchors are stale"
     out = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True).stdout.strip()
     assert chk["level"] in ("high", "critical"), "must be failable, not info"
     assert not re.search(chk["safe_pattern"], out, re.M), out
@@ -1383,12 +1392,22 @@ def test_no_readable_apk_is_unmeasured_not_zero(tmp_path):
 TARGETSDK_CHECK = "Packages Targeting an SDK Below the Cleartext Default"
 
 
-def _run_targetsdk(dumpsys_output):
-    """Run the real command with dumpsys stubbed to the given text."""
+def _run_targetsdk(dumpsys_output, tmp_path=None):
+    """Run the real command with the dumpsys invocation swapped for a fixture.
+
+    The check pipes dumpsys straight into awk rather than capturing it into a
+    shell variable, because Android's sh refuses a printf argument the size of
+    a 100k-line package dump. The stub therefore replaces the command, not a
+    variable assignment.
+    """
     _skip_without_posix_shell()
     chk = _overlay_check(TARGETSDK_CHECK)
-    stub = "D=$(cat <<'XEOF'\n%s\nXEOF\n)" % dumpsys_output
-    cmd = chk["command"].replace("D=$(dumpsys package packages 2>/dev/null)", stub)
+    d = tmp_path or pathlib.Path(tempfile.mkdtemp())
+    f = pathlib.Path(d) / "pkgdump"
+    f.write_text(dumpsys_output + "\n")
+    cmd = chk["command"].replace("dumpsys package packages 2>/dev/null",
+                                 "cat %s" % f)
+    assert "cat %s" % f in cmd, "the dumpsys invocation was not substituted"
     out = subprocess.run(["sh", "-c", cmd], capture_output=True,
                          text=True).stdout.strip()
     return out, bool(re.search(chk["safe_pattern"], out, re.M))

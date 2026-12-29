@@ -43,20 +43,20 @@ classifiers = [
     "Topic :: Software Development :: Testing",
 ]
 dependencies = [
-    "paramiko>=2.7",
+    "paramiko>=5.0",
     "pyserial>=3.5",
-    "cryptography>=3.0",
+    "cryptography>=50.0",
     "openpyxl>=3.0",
 ]
 
 [project.optional-dependencies]
-ssh = ["paramiko>=2.7"]
+ssh = ["paramiko>=5.0"]
 uart = ["pyserial>=3.5"]
-certs = ["cryptography>=3.0"]
+certs = ["cryptography>=50.0"]
 all = [
-    "paramiko>=2.7",
+    "paramiko>=5.0",
     "pyserial>=3.5",
-    "cryptography>=3.0",
+    "cryptography>=50.0",
     "openpyxl>=3.0",
 ]
 test = [

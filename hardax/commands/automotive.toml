@@ -24,21 +24,22 @@ remediation = "Verify OEM apps match the actual vehicle make. Remove mismatched 
 [[checks]]
 category = "AUTOMOTIVE"
 label = "Third-Party OBD Apps"
-command = "pm list packages 2>/dev/null | grep -iE 'torque|carscanner|obdeleven|carly|forscan|bimmercode' | head -5"
-safe_pattern = "^$"
+command = '''N=$(pm list packages 2>/dev/null | grep -c "^package:"); [ -z "$N" ] && N=0; if [ "$N" = "0" ]; then echo "UNMEASURED pm list packages returned no packages"; exit 0; fi; C=$(pm list packages 2>/dev/null | sed "s/^package://" | grep -iE 'torque|carscanner|obdeleven|carly|forscan|bimmercode' | head -10 | grep -c .); [ -z "$C" ] && C=0; echo "obd_apps=$C of $N packages"'''
+safe_pattern = '''^obd_apps=0 '''
 level = "warning"
 description = "Third-party OBD diagnostic apps - can read vehicle data"
 remediation = "Uninstall third-party OBD apps when not actively diagnosing. They can expose sensitive vehicle telemetry."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "AUTOMOTIVE"
 label = "Apps with VEHICLE Permissions"
-command = '''D=$(dumpsys package 2>/dev/null); case "$D" in ""|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*|*"Found 0 services"*) echo "UNMEASURED dumpsys package did not answer";; *) for perm in CAR_INFO CAR_EXTERIOR_ENVIRONMENT CAR_SPEED CAR_MILEAGE; do echo "==$perm=="; printf '%s\n' "$D" | grep -B5 "android.car.permission.$perm" | grep 'Package \[' | head -2; done;; esac'''
-safe_pattern = "."
+command = '''dumpsys package 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{d=1;exit} /^Package \[/{pkg=$0} /android\.car\.permission\.(CAR_INFO|CAR_EXTERIOR_ENVIRONMENT|CAR_SPEED|CAR_MILEAGE)/{match($0,/CAR_[A-Z_]+/); p=substr($0,RSTART,RLENGTH); k=p SUBSEP pkg; if(!(k in seen)){seen[k]=1; c++; print "==" p "== " pkg}} END{if(d||NR==0) print "UNMEASURED dumpsys package did not answer"; else if(c==0) print "no_vehicle_permissions_declared"}''''
+safe_pattern = '''.'''
 level = "info"
 description = "Apps with vehicle data access permissions"
 remediation = "Revoke vehicle data permissions from apps that do not need them. Audit each app's permission justification."
+empty_is_safe = false
 
 [[checks]]
 category = "AUTOMOTIVE"
@@ -62,12 +63,12 @@ empty_is_safe = true
 [[checks]]
 category = "AUTOMOTIVE"
 label = "OBD-II Service Running"
-command = "(ps -A 2>/dev/null || /system/bin/ps -A) | grep -iE 'obd|elm327|canbus|socketcan'"
-safe_pattern = "^$"
+command = '''{ ps -A 2>/dev/null || /system/bin/ps -A 2>/dev/null; } | awk ' NR==1 && /USER|PID/{hdr=1; next}  { p=tolower($NF); sub(/.*\//,"",p); sub(/:.*$/,"",p); if (p ~ /^(obd|obdd|obd2|elm327|canbus|socketcan|can0)$/) {c++; if(c<=6) l=l p ","} }  END{ if(NR==0){print "UNMEASURED no process listing was obtained"; exit} if(!hdr){print "UNMEASURED the process listing has no header, so ps did not run"; exit} sub(/,$/,"",l); print "obd_processes=" c+0 " of " NR-1 " processes" (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^obd_processes=0 '''
 level = "warning"
 description = "OBD-II diagnostic service detected"
 remediation = "Stop and disable OBD-II services when not in active use. Remove associated apps if unnecessary."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "AUTOMOTIVE"
@@ -81,12 +82,12 @@ remediation = "Limit diagnostic permissions to trusted OEM or service apps only.
 [[checks]]
 category = "AUTOMOTIVE"
 label = "Vehicle Control Permissions"
-command = '''D=$(timeout 20 dumpsys package 2>/dev/null); case "$D" in ""|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*|*"Found 0 services"*) echo "UNMEASURED dumpsys package did not answer"; exit 0;; esac; printf '%s\n' "$D" | grep -B4 -E 'CAR_CONTROL|CAR_SPEED|CAR_ENERGY|CAR_POWERTRAIN' | grep -oE '^Package \[[^]]+\]' | sort -u | head -5'''
-safe_pattern = "^$"
+command = '''dumpsys package 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{d=1;exit} /^Package \[/{pkg=$0} /CAR_CONTROL|CAR_SPEED|CAR_ENERGY|CAR_POWERTRAIN/{if(pkg!="" && !(pkg in seen)){seen[pkg]=1; c++; if(c<=5) print pkg}} END{if(d||NR==0) print "UNMEASURED dumpsys package did not answer"; else if(c==0) print "no_vehicle_control_permissions"}''''
+safe_pattern = '''^no_vehicle_control_permissions$'''
 level = "critical"
 description = "Lists packages that hold vehicle control permissions. The earlier version grepped the whole package dump for the permission names, which matches the permission *declaration* block that Google Play services publishes on every phone, so it reported a critical finding on any device with GMS installed. Verified on a reference Android device where the only match was the 'Permission [com.google.android.gms.permission.CAR_SPEED]' declaration and no package held it."
 remediation = "Revoke vehicle control permissions from all non-essential apps immediately. Only OEM system apps should hold these."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "AUTOMOTIVE"
@@ -136,12 +137,12 @@ remediation = "Restrict ethernet gateway access with iptables rules. Ensure only
 [[checks]]
 category = "AUTOMOTIVE"
 label = "Bluetooth OBD Adapters"
-command = "dumpsys bluetooth_manager 2>/dev/null | grep -iE 'OBD|ELM|OBDII|Vgate|Carista' | head -3"
-safe_pattern = "^$"
+command = '''dumpsys bluetooth_manager 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{d=1;exit} /Bonded devices:/{b=1;hdr=1;next} b && /^[[:space:]]*$/{b=0} b{n=$0; sub(/^[ \t]*([0-9A-Fa-f][0-9A-Fa-f]:){5}[0-9A-Fa-f][0-9A-Fa-f][ \t]*/,"",n); sub(/^\[[^]]*\][ \t]*/,"",n); sub(/[ \t]*\(.*$/,"",n); if(n ~ /OBD|ELM327|ELM 327|Vgate|Carista|Veepeak|BAFX|Konnwei/){c++; print "obd_adapter_bonded " n}} END{if(d||NR==0){print "UNMEASURED dumpsys bluetooth_manager did not answer"; exit} if(!hdr){print "UNMEASURED the bluetooth_manager dump has no Bonded devices block"; exit} if(c==0) print "no_obd_adapter_bonded"}''''
+safe_pattern = '''^no_obd_adapter_bonded$'''
 level = "warning"
 description = "Bluetooth OBD-II adapters paired - can access vehicle data"
 remediation = "Unpair Bluetooth OBD adapters when not in use. Remove the pairing via Bluetooth settings to prevent unauthorized access."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "AUTOMOTIVE"

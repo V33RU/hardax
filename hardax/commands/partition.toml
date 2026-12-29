@@ -6,7 +6,7 @@
 [[checks]]
 category = "PARTITION"
 label = "OverlayFS Active (adb remount)"
-command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED no_mount_table"; else O=$(printf '%s\n' "$M" | awk '$1=="overlay"{print ($2=="on")?$3:$2}' ); F=$(printf '%s\n' "$O" | grep -xE '/|/system|/system_ext|/vendor|/product|/odm|/oem|/vendor_dlkm|/system_dlkm|/odm_dlkm' | tr '\n' ' '); S=$(printf '%s\n' "$M" | awk '{mp=($2=="on")?$3:$2; if(mp=="/mnt/scratch"||mp=="/cache/overlay") print mp}' | tr '\n' ' '); N=$(printf '%s' "$F" | wc -w); T=$(printf '%s\n' "$O" | grep -c .); echo "firmware_overlays=$N other_overlays=$((T-N)) firmware_paths=[$F] remount_scratch=[$S]"; fi'''
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk 'BEGIN{n=0;fw=0;ot=0;p="";sc=""} {n++; m=($2=="on")?$3:$2; o=($2=="on")?$6:$4; fs=($2=="on")?$5:$3; if($1=="overlay"){ if(m ~ /^(\/|\/system|\/system_ext|\/vendor|\/product|\/odm|\/oem|\/vendor_dlkm|\/system_dlkm|\/odm_dlkm)$/){fw++; p=p m " "} else ot++ } if(m=="/mnt/scratch"||m=="/cache/overlay") sc=sc m " "} END{if(n==0){print "UNMEASURED no mount table readable"; exit} sub(/ $/,"",p); sub(/ $/,"",sc); printf "firmware_overlays=%d other_overlays=%d firmware_paths=[%s] remount_scratch=[%s]\n", fw, ot, p, sc}''''
 safe_pattern = '''^firmware_overlays=0\b.*remount_scratch=\[\]'''
 level = "critical"
 description = "OverlayFS mounted ON a firmware partition (/, /system, /system_ext, /vendor, /product, /odm, /oem, or a *_dlkm) means 'adb remount' or an equivalent overlay is active: read-only firmware becomes writable and dm-verity no longer covers what the running system reads. A /mnt/scratch or /cache/overlay mount is the persistent backing store adb remount creates and is reported alongside. Overlay mounts on any other path, notably container runtimes rooted under /data, are counted as other_overlays and do not affect firmware integrity."
@@ -16,7 +16,7 @@ empty_is_safe = false
 [[checks]]
 category = "PARTITION"
 label = "OverlayFS Mount Inventory"
-command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED no_mount_table"; else printf '%s\n' "$M" | awk '$1=="overlay"{print ($2=="on")?$3:$2}'  | head -20 | sed 's|^|overlay_at |'; echo "count=$(printf '%s\n' "$M" | awk '$1=="overlay"{c++}END{print c+0}')"; fi'''
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk 'BEGIN{n=0;c=0} {n++; m=($2=="on")?$3:$2; o=($2=="on")?$6:$4; fs=($2=="on")?$5:$3; if($1=="overlay"){c++; if(c<=20) print "overlay_at " m}} END{if(n==0){print "UNMEASURED no mount table readable"; exit} print "count=" c}''''
 safe_pattern = '''^count=\d+$'''
 level = "info"
 description = "Every OverlayFS mount point on the device, so an analyst can see where each overlay actually sits instead of inferring intent from a bare count. Read this together with 'OverlayFS Active (adb remount)': that check decides severity, this one records the evidence behind it."
@@ -26,42 +26,42 @@ empty_is_safe = false
 [[checks]]
 category = "PARTITION"
 label = "Product Partition Writable"
-command = '''M=$(mount 2>/dev/null); [ -z "$M" ] && M=$(cat /proc/mounts 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED neither mount nor /proc/mounts returned a mount table"; exit 0; fi; printf '%s\n' "$M" | grep ' /product ' | grep -v 'ro,''''
-safe_pattern = "^$"
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk -v mp='/product' 'BEGIN{n=0} {n++; m=($2=="on")?$3:$2; o=($2=="on")?$6:$4; if(m==mp){f=1; if(o ~ /(^|[(,])ro(,|\)|$)/) s="product=ro"; else s="product=rw "o}} END{if(n==0) print "UNMEASURED no mount table readable"; else if(!f) print "product=absent"; else print s}''''
+safe_pattern = '''^product=(ro|absent)$'''
 level = "critical"
 description = "/product partition is mounted read-write. Pre-installed product apps can be modified."
 remediation = "Remount /product as read-only: 'mount -o remount,ro /product'. Reflash stock firmware to restore verity."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "PARTITION"
 label = "ODM Partition Writable"
-command = '''M=$(mount 2>/dev/null); [ -z "$M" ] && M=$(cat /proc/mounts 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED neither mount nor /proc/mounts returned a mount table"; exit 0; fi; printf '%s\n' "$M" | grep ' /odm ' | grep -v 'ro,''''
-safe_pattern = "^$"
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk -v mp='/odm' 'BEGIN{n=0} {n++; m=($2=="on")?$3:$2; o=($2=="on")?$6:$4; if(m==mp){f=1; if(o ~ /(^|[(,])ro(,|\)|$)/) s="odm=ro"; else s="odm=rw "o}} END{if(n==0) print "UNMEASURED no mount table readable"; else if(!f) print "odm=absent"; else print s}''''
+safe_pattern = '''^odm=(ro|absent)$'''
 level = "critical"
 description = "/odm partition is mounted read-write. Device-manufacturer overlays can be tampered with."
 remediation = "Remount /odm as read-only: 'mount -o remount,ro /odm'. Verify the build has dm-verity enabled for /odm."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "PARTITION"
 label = "System_ext Partition Writable"
-command = '''M=$(mount 2>/dev/null); [ -z "$M" ] && M=$(cat /proc/mounts 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED neither mount nor /proc/mounts returned a mount table"; exit 0; fi; printf '%s\n' "$M" | grep ' /system_ext ' | grep -v 'ro,''''
-safe_pattern = "^$"
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk -v mp='/system_ext' 'BEGIN{n=0} {n++; m=($2=="on")?$3:$2; o=($2=="on")?$6:$4; if(m==mp){f=1; if(o ~ /(^|[(,])ro(,|\)|$)/) s="system_ext=ro"; else s="system_ext=rw "o}} END{if(n==0) print "UNMEASURED no mount table readable"; else if(!f) print "system_ext=absent"; else print s}''''
+safe_pattern = '''^system_ext=(ro|absent)$'''
 level = "critical"
 description = "/system_ext partition is mounted read-write. System extensions (carrier, OEM) can be modified."
 remediation = "Remount /system_ext as read-only: 'mount -o remount,ro /system_ext'. Re-enable dm-verity."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "PARTITION"
 label = "Persist Partition Writable"
-command = "mount 2>/dev/null | grep -E ' /persist | /mnt/vendor/persist ' | grep -v 'ro,'"
-safe_pattern = "^$"
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk 'BEGIN{n=0} {n++; m=($2=="on")?$3:$2; o=($2=="on")?$6:$4; if(m=="/persist" || m=="/mnt/vendor/persist"){f=1; if(o ~ /(^|[(,])ro(,|\)|$)/) s=s m "=ro "; else s=s m "=rw "} } END{if(n==0){print "UNMEASURED no mount table readable"; exit} if(!f){print "persist=absent"; exit} sub(/ $/,"",s); print s}''''
+safe_pattern = '''^(persist=absent|(/persist=ro|/mnt/vendor/persist=ro)( |$))'''
 level = "warning"
 description = "/persist holds calibration data, device IDs, and security tokens. Writable access allows tampering with hardware-bound credentials."
 remediation = "Restrict write access to /persist to privileged system processes only. Remount read-only if not needed."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "PARTITION"
@@ -121,7 +121,7 @@ empty_is_safe = false
 [[checks]]
 category = "PARTITION"
 label = "noexec on /data Partition"
-command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); D=$(printf '%s\n' "$M" | grep ' /data '); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; elif [ -z "$D" ]; then echo "UNMEASURED no /data entry in mount table"; else printf '%s\n' "$D" | grep -c 'noexec'; fi'''
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk -v mp='/data' -v opt='noexec' 'BEGIN{n=0} {n++; m=($2=="on")?$3:$2; o=($2=="on")?$6:$4; if(m==mp){f=1; if(o ~ ("(^|[(,])" opt "(,|\\)|$)")) ok=1}} END{if(n==0) print "UNMEASURED no mount table readable"; else if(!f) print "UNMEASURED " mp " is not in the mount table"; else print (ok?1:0)}''''
 safe_pattern = "^[1-9]"
 level = "info"
 description = "Android executes app code from /data (dalvik-cache, app native libraries), so /data cannot carry noexec on a stock build. Recorded for inventory only. The achievable /data mount controls are nosuid and nodev, checked separately."
@@ -130,7 +130,7 @@ remediation = "No action on stock Android: /data must permit execution. Confirm 
 [[checks]]
 category = "PARTITION"
 label = "nosuid on /data Partition"
-command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); D=$(printf '%s\n' "$M" | grep ' /data '); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; elif [ -z "$D" ]; then echo "UNMEASURED no /data entry in mount table"; else printf '%s\n' "$D" | grep -c 'nosuid'; fi'''
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk -v mp='/data' -v opt='nosuid' 'BEGIN{n=0} {n++; m=($2=="on")?$3:$2; o=($2=="on")?$6:$4; if(m==mp){f=1; if(o ~ ("(^|[(,])" opt "(,|\\)|$)")) ok=1}} END{if(n==0) print "UNMEASURED no mount table readable"; else if(!f) print "UNMEASURED " mp " is not in the mount table"; else print (ok?1:0)}''''
 safe_pattern = "^[1-9]"
 level = "warning"
 description = "/data should be mounted nosuid to prevent setuid binaries placed by apps from gaining root. Missing nosuid is a privilege escalation vector."
@@ -139,7 +139,7 @@ remediation = "Add 'nosuid' to the fstab entry for /data and remount: 'mount -o 
 [[checks]]
 category = "PARTITION"
 label = "nodev on /data Partition"
-command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); D=$(printf '%s\n' "$M" | grep ' /data '); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; elif [ -z "$D" ]; then echo "UNMEASURED no /data entry in mount table"; else printf '%s\n' "$D" | grep -c 'nodev'; fi'''
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk -v mp='/data' -v opt='nodev' 'BEGIN{n=0} {n++; m=($2=="on")?$3:$2; o=($2=="on")?$6:$4; if(m==mp){f=1; if(o ~ ("(^|[(,])" opt "(,|\\)|$)")) ok=1}} END{if(n==0) print "UNMEASURED no mount table readable"; else if(!f) print "UNMEASURED " mp " is not in the mount table"; else print (ok?1:0)}''''
 safe_pattern = "^[1-9]"
 level = "warning"
 description = "/data should be mounted nodev to block device file creation (character/block devices) by unprivileged apps."
@@ -185,7 +185,7 @@ remediation = "Reflash the userdata partition with the OEM-supplied format if th
 [[checks]]
 category = "PARTITION"
 label = "Unexpected Loop Device Mounts"
-command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED no_mount_table"; else L=$(printf '%s\n' "$M" | awk '$1 ~ /^\/dev\/(block\/)?loop/ {mp=($2=="on")?$3:$2; if (mp !~ /^\/apex\//) print mp}'); A=$(printf '%s\n' "$M" | awk '$1 ~ /^\/dev\/(block\/)?loop/ {mp=($2=="on")?$3:$2; if (mp ~ /^\/apex\//) c++} END{print c+0}'); N=$(printf '%s\n' "$L" | grep -c .); echo "non_apex_loop=$N apex_loop=$A paths=[$(printf '%s' "$L" | tr '\n' ' ')]"; fi'''
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk 'BEGIN{n=0;na=0;ap=0;p=""} {n++; m=($2=="on")?$3:$2; o=($2=="on")?$6:$4; fs=($2=="on")?$5:$3; if($1 ~ /^\/dev\/(block\/)?loop/){ if(m ~ /^\/apex\//) ap++; else {na++; p=p m " "} }} END{if(n==0){print "UNMEASURED no mount table readable"; exit} sub(/ $/,"",p); printf "non_apex_loop=%d apex_loop=%d paths=[%s]\n", na, ap, p}''''
 safe_pattern = '''^non_apex_loop=0\b'''
 level = "warning"
 description = "A loop-mounted filesystem outside /apex/ can be a side-loaded image or a hidden filesystem. APEX Mainline modules are themselves loop mounts on Android 10+ and are excluded by mount point, not by count, so a normal device reports non_apex_loop=0 with a non-zero apex_loop."
@@ -260,17 +260,17 @@ remediation = "Ensure the metadata partition exists in the partition table. Abse
 [[checks]]
 category = "PARTITION"
 label = "Sideloading Partition (ota_package)"
-command = "find /data/ota_package -type f | head -5; ls /cache/*.zip /tmp/*.zip 2>/dev/null | head -5"
-safe_pattern = "^$"
+command = '''S=$(find /data/ota_package -type f 2>&1 >/dev/null | awk '/Permission denied/{d++; next} /^find: .*No such file or directory/{next} /^find: /{e++} END{print d+0 " " e+0}'); D=${S%% *}; E=${S##* }; N=$(find /data/ota_package -type f 2>/dev/null | head -20 | grep -c .); Z=$(ls /cache/*.zip /tmp/*.zip 2>/dev/null | head -5 | grep -c .); [ -z "$N" ] && N=0; [ -z "$Z" ] && Z=0; [ -z "$D" ] && D=0; [ -z "$E" ] && E=0; if [ "$E" != "0" ]; then echo "UNMEASURED ota_files=0 find did not run: $E diagnostic line(s)"; elif [ "$N" = "0" ] && [ "$D" != "0" ]; then echo "UNMEASURED ota_files=0 but /data/ota_package was denied"; else echo "ota_files=$N loose_zips=$Z enumeration_denied=$D"; fi'''
+safe_pattern = '''^ota_files=0 loose_zips=0\b'''
 level = "warning"
 description = "Staged OTA or sideload packages left on disk. The /data/ota_package directory itself is standard on Android and is not reported; only files staged inside it or .zip packages in /cache or /tmp are."
 remediation = "Remove unknown update packages: 'rm /data/ota_package/*'. Only stage OTA packages from trusted update servers."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "PARTITION"
 label = "noexec on /storage/emulated User Storage"
-command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; else out=$(printf '%s\n' "$M" | grep ' /storage/emulated '); if [ -n "$out" ]; then printf '%s\n' "$out" | grep -q 'noexec' && echo OK || echo MISSING; else echo NA; fi; fi'''
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk -v mp='/storage/emulated' -v opt='noexec' 'BEGIN{n=0} {n++; m=($2=="on")?$3:$2; o=($2=="on")?$6:$4; if(m==mp){f=1; if(o ~ ("(^|[(,])" opt "(,|\\)|$)")) ok=1}} END{if(n==0) print "UNMEASURED no mount table readable"; else if(!f) print "NA"; else if(ok) print "OK"; else print "MISSING " mp " lacks " opt}''''
 safe_pattern = "^(OK|NA)$"
 level = "warning"
 description = "User-facing storage (the modern /sdcard at /storage/emulated) should be mounted noexec. Apps and attackers commonly drop binaries here; without noexec they can be executed directly. NA means the path is not mounted on this device."
@@ -279,7 +279,7 @@ remediation = "Add 'noexec' to the fstab entry for /storage/emulated and remount
 [[checks]]
 category = "PARTITION"
 label = "nosuid on /storage/emulated User Storage"
-command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; else out=$(printf '%s\n' "$M" | grep ' /storage/emulated '); if [ -n "$out" ]; then printf '%s\n' "$out" | grep -q 'nosuid' && echo OK || echo MISSING; else echo NA; fi; fi'''
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk -v mp='/storage/emulated' -v opt='nosuid' 'BEGIN{n=0} {n++; m=($2=="on")?$3:$2; o=($2=="on")?$6:$4; if(m==mp){f=1; if(o ~ ("(^|[(,])" opt "(,|\\)|$)")) ok=1}} END{if(n==0) print "UNMEASURED no mount table readable"; else if(!f) print "NA"; else if(ok) print "OK"; else print "MISSING " mp " lacks " opt}''''
 safe_pattern = "^(OK|NA)$"
 level = "critical"
 description = "User storage must be nosuid. A missing nosuid flag lets a planted setuid root binary keep its privileges when executed from user storage, a direct privilege-escalation path. NA means the path is not mounted on this device."
@@ -288,7 +288,7 @@ remediation = "Add 'nosuid' to the fstab entry for /storage/emulated and remount
 [[checks]]
 category = "PARTITION"
 label = "noexec on /mnt/media_rw (USB OTG)"
-command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; else out=$(printf '%s\n' "$M" | grep ' /mnt/media_rw '); if [ -n "$out" ]; then printf '%s\n' "$out" | grep -q 'noexec' && echo OK || echo MISSING; else echo NA; fi; fi'''
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk -v mp='/mnt/media_rw' -v opt='noexec' 'BEGIN{n=0} {n++; m=($2=="on")?$3:$2; o=($2=="on")?$6:$4; if(m==mp){f=1; if(o ~ ("(^|[(,])" opt "(,|\\)|$)")) ok=1}} END{if(n==0) print "UNMEASURED no mount table readable"; else if(!f) print "NA"; else if(ok) print "OK"; else print "MISSING " mp " lacks " opt}''''
 safe_pattern = "^(OK|NA)$"
 level = "warning"
 description = "USB OTG storage mounted under /mnt/media_rw must be noexec to stop malware on inserted drives from executing. NA means no USB storage is currently attached."
@@ -297,7 +297,7 @@ remediation = "Add 'noexec' to the fstab entry for /mnt/media_rw and remount: 'm
 [[checks]]
 category = "PARTITION"
 label = "nosuid on /mnt/media_rw (USB OTG)"
-command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; else out=$(printf '%s\n' "$M" | grep ' /mnt/media_rw '); if [ -n "$out" ]; then printf '%s\n' "$out" | grep -q 'nosuid' && echo OK || echo MISSING; else echo NA; fi; fi'''
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk -v mp='/mnt/media_rw' -v opt='nosuid' 'BEGIN{n=0} {n++; m=($2=="on")?$3:$2; o=($2=="on")?$6:$4; if(m==mp){f=1; if(o ~ ("(^|[(,])" opt "(,|\\)|$)")) ok=1}} END{if(n==0) print "UNMEASURED no mount table readable"; else if(!f) print "NA"; else if(ok) print "OK"; else print "MISSING " mp " lacks " opt}''''
 safe_pattern = "^(OK|NA)$"
 level = "critical"
 description = "USB storage must be nosuid; a setuid binary on a USB drive must not retain root when executed. NA means no USB storage is currently attached."
@@ -306,7 +306,7 @@ remediation = "Add 'nosuid' to the fstab entry for /mnt/media_rw and remount: 'm
 [[checks]]
 category = "PARTITION"
 label = "noexec on /cache"
-command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; else out=$(printf '%s\n' "$M" | grep ' /cache '); if [ -n "$out" ]; then printf '%s\n' "$out" | grep -q 'noexec' && echo OK || echo MISSING; else echo NA; fi; fi'''
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk -v mp='/cache' -v opt='noexec' 'BEGIN{n=0} {n++; m=($2=="on")?$3:$2; o=($2=="on")?$6:$4; if(m==mp){f=1; if(o ~ ("(^|[(,])" opt "(,|\\)|$)")) ok=1}} END{if(n==0) print "UNMEASURED no mount table readable"; else if(!f) print "NA"; else if(ok) print "OK"; else print "MISSING " mp " lacks " opt}''''
 safe_pattern = "^(OK|NA)$"
 level = "warning"
 description = "/cache is writable scratch space. Without noexec, dropped binaries can be executed. NA means /cache is not a separate partition on this device (common on A/B devices that have removed /cache)."
@@ -315,7 +315,7 @@ remediation = "Add 'noexec' to the fstab entry for /cache and remount: 'mount -o
 [[checks]]
 category = "PARTITION"
 label = "nosuid on /cache"
-command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; else out=$(printf '%s\n' "$M" | grep ' /cache '); if [ -n "$out" ]; then printf '%s\n' "$out" | grep -q 'nosuid' && echo OK || echo MISSING; else echo NA; fi; fi'''
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk -v mp='/cache' -v opt='nosuid' 'BEGIN{n=0} {n++; m=($2=="on")?$3:$2; o=($2=="on")?$6:$4; if(m==mp){f=1; if(o ~ ("(^|[(,])" opt "(,|\\)|$)")) ok=1}} END{if(n==0) print "UNMEASURED no mount table readable"; else if(!f) print "NA"; else if(ok) print "OK"; else print "MISSING " mp " lacks " opt}''''
 safe_pattern = "^(OK|NA)$"
 level = "critical"
 description = "/cache must be nosuid to prevent setuid escalation from this writable region. NA means /cache is not a separate partition on this device."
@@ -324,7 +324,7 @@ remediation = "Add 'nosuid' to the fstab entry for /cache and remount: 'mount -o
 [[checks]]
 category = "PARTITION"
 label = "noexec on /metadata"
-command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); out=$(printf '%s\n' "$M" | grep ' /metadata '); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; elif [ -z "$out" ]; then echo NA; elif printf '%s\n' "$out" | grep -q 'noexec'; then echo OK; else echo "MISSING"; printf '%s\n' "$out"; fi'''
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk -v mp='/metadata' -v opt='noexec' 'BEGIN{n=0} {n++; m=($2=="on")?$3:$2; o=($2=="on")?$6:$4; if(m==mp){f=1; if(o ~ ("(^|[(,])" opt "(,|\\)|$)")) ok=1}} END{if(n==0) print "UNMEASURED no mount table readable"; else if(!f) print "NA"; else if(ok) print "OK"; else print "MISSING " mp " lacks " opt}''''
 safe_pattern = "^(OK|NA)$"
 level = "warning"
 description = "/metadata stores file-based encryption metadata and should never need to execute binaries. NA means the device has no metadata partition (older A-only devices)."
@@ -333,7 +333,7 @@ remediation = "Add 'noexec' to the fstab entry for /metadata and remount: 'mount
 [[checks]]
 category = "PARTITION"
 label = "nosuid on /metadata"
-command = '''M=$(cat /proc/mounts 2>/dev/null); [ -n "$M" ] || M=$(mount 2>/dev/null); out=$(printf '%s\n' "$M" | grep ' /metadata '); if [ -z "$M" ]; then echo "UNMEASURED no mount table readable"; elif [ -z "$out" ]; then echo NA; elif printf '%s\n' "$out" | grep -q 'nosuid'; then echo OK; else echo "MISSING"; printf '%s\n' "$out"; fi'''
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk -v mp='/metadata' -v opt='nosuid' 'BEGIN{n=0} {n++; m=($2=="on")?$3:$2; o=($2=="on")?$6:$4; if(m==mp){f=1; if(o ~ ("(^|[(,])" opt "(,|\\)|$)")) ok=1}} END{if(n==0) print "UNMEASURED no mount table readable"; else if(!f) print "NA"; else if(ok) print "OK"; else print "MISSING " mp " lacks " opt}''''
 safe_pattern = "^(OK|NA)$"
 level = "critical"
 description = "/metadata must be nosuid; it is writable and a setuid binary placed there must not gain privilege. NA means the device has no metadata partition."
@@ -374,3 +374,36 @@ description = "Logical partitions carved out of the super partition on devices u
 remediation = "Compare the logical partition set against the expected set for this build. Investigate any name that is not a standard Android partition or its _a/_b pair."
 why = "Dynamic partitions are invisible to a physical partition table listing."
 risk_if_fail = "A partition added or resized inside super goes unreported."
+
+[[checks]]
+category = "PARTITION"
+label = "Path Inside a Firmware Partition Overlaid by a Writable Filesystem"
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk 'BEGIN{n=0} {n++; if($2=="on"){m=$3; t=$5; } else {m=$2; t=$3}; gsub(/[()]/,"",t); if(m ~ /^\/(system|system_ext|vendor|product|odm|oem|vendor_dlkm|system_dlkm|odm_dlkm)\/./ && (t=="tmpfs"||t=="overlay")){c++; if(c<=6) l=l m " "}} END{ if(n==0){print "UNMEASURED no mount table readable"; exit} sub(/ $/,"",l); print "inpartition_overlays=" c+0 (c+0 ? " [" l "]" : "") }''''
+safe_pattern = "^inpartition_overlays=0$"
+level = "critical"
+description = "A path INSIDE /system, /system_ext, /vendor, /product, /odm, /oem, /vendor_dlkm, /system_dlkm or /odm_dlkm that is served by a tmpfs or overlayfs rather than by the partition image. Those partitions are mounted read-only and verified, so a writable filesystem grafted over one of their paths replaces verified content with content nothing attests to. The partition roots themselves are deliberately excluded because OverlayFS Active (adb remount) already reports those, so a single condition is never counted twice. /apex is excluded because AOSP mounts it as tmpfs by design and the payloads beneath it are filesystem images. This keys on the overlay rather than on what created it, so it still reports when the responsible framework has been renamed to defeat a name match."
+remediation = "Identify what mounted the overlay and remove it. A firmware path served by tmpfs means verified boot no longer covers code loaded from that path, whatever the verified boot state reports."
+why = "A name-based root check is defeated by renaming the binary; the mount it must create stays visible in /proc/mounts to any shell user."
+risk_if_fail = "Code loaded from a firmware path is attacker-supplied while dm-verity still reports the partition as intact."
+
+[[checks]]
+category = "PARTITION"
+label = "nosuid on /dev"
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk -v mp='/dev' -v opt='nosuid' 'BEGIN{n=0} {n++; m=($2=="on")?$3:$2; o=($2=="on")?$6:$4; if(m==mp){f=1; if(o ~ ("(^|[(,])" opt "(,|\\)|$)")) ok=1}} END{if(n==0) print "UNMEASURED no mount table readable"; else if(!f) print "UNMEASURED /dev has no mount table entry"; else if(ok) print "OK"; else print "MISSING " mp " lacks " opt}''''
+safe_pattern = "^OK$"
+level = "critical"
+description = "First-stage init mounts /dev as tmpfs with MS_NOSUID before any policy is loaded, so every Android device is expected to report nosuid here. /dev is writable by privileged daemons and holds device nodes, which makes a setuid binary placed there a direct escalation path. Unlike the partition mount checks there is no NA case: /dev is always mounted, so a missing entry is reported as unmeasured rather than passed."
+remediation = "A /dev without nosuid means init was modified or the mount was remounted after boot. Compare the device's init against the AOSP first-stage mount and re-flash the boot image if it differs."
+why = "A setuid binary under /dev escalates directly, and the nosuid flag is the only thing preventing it."
+risk_if_fail = "A privileged daemon that can write to /dev can drop a setuid-root binary that any local process can execute."
+
+[[checks]]
+category = "PARTITION"
+label = "/dev Filesystem Type and Mode"
+command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk 'BEGIN{n=0} {n++; m=($2=="on")?$3:$2; t=($2=="on")?$5:$3; o=($2=="on")?$6:$4; if(m=="/dev"){f=1; ty=t; op=o}} END{ if(n==0){print "UNMEASURED no mount table readable"; exit} if(!f){print "UNMEASURED /dev has no mount table entry"; exit} bad=""; if(ty!="tmpfs") bad=bad "fstype=" ty " "; if(op !~ /(^|[(,])mode=0?755(,|\)|$)/) bad=bad "mode-not-0755 "; if(bad==""){print "OK tmpfs mode=0755"} else {sub(/ $/,"",bad); print "MISMATCH " bad} }''''
+safe_pattern = "^OK tmpfs mode=0755$"
+level = "warning"
+description = "AOSP first-stage init mounts /dev as tmpfs with mode=0755, which makes the directory world-readable and world-traversable but writable only by root. A different filesystem type means /dev is backed by storage that survives a reboot, and a wider mode lets an unprivileged process create entries beside the device nodes. Reported separately from the nosuid check so that one failing flag does not mask the other."
+remediation = "Restore the AOSP first-stage mount for /dev: tmpfs, mode=0755. A persistent filesystem or a wider mode indicates a modified init or a post-boot remount."
+why = "A world-writable or persistent /dev lets an unprivileged process plant entries next to the device nodes."
+risk_if_fail = "An attacker-created path under /dev survives reboot or shadows a node another process expects to open."

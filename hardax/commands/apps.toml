@@ -36,12 +36,12 @@ empty_is_safe = true
 [[checks]]
 category = "APPS"
 label = "Apps Not From Play Store"
-command = "pm list packages -3 -i 2>/dev/null | grep -v 'installer=com.android.vending' | grep -v 'installer=com.google' | head -10"
-safe_pattern = "^$"
+command = '''N=$(pm list packages 2>/dev/null | grep -c "^package:"); [ -z "$N" ] && N=0; if [ "$N" = "0" ]; then echo "UNMEASURED pm list packages returned no packages"; exit 0; fi; I=$(pm list packages -3 -i 2>/dev/null | grep -c "installer="); [ -z "$I" ] && I=0; if [ "$I" = "0" ]; then echo "UNMEASURED pm list packages -3 -i published no installer field"; exit 0; fi; C=$(pm list packages -3 -i 2>/dev/null | grep "installer=" | grep -v "installer=com.android.vending" | grep -v "installer=com.google" | head -10 | grep -c .); [ -z "$C" ] && C=0; echo "sideloaded_apps=$C of $I third-party packages"'''
+safe_pattern = '''^sideloaded_apps=0 '''
 level = "warning"
 description = "Apps installed from non-Play Store sources - higher malware risk"
 remediation = "Uninstall sideloaded apps: pm uninstall <package>. Disable unknown sources to prevent future installs."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "APPS"
@@ -65,12 +65,12 @@ empty_is_safe = true
 [[checks]]
 category = "APPS"
 label = "Debuggable Apps (Strict)"
-command = "for pkg in $(pm list packages -3 2>/dev/null | cut -d: -f2 | head -20); do dumpsys package $pkg 2>/dev/null | grep -q 'DEBUGGABLE' && echo $pkg; done"
-safe_pattern = "^$"
+command = '''dumpsys package 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{dead=1; exit} /^Packages:/{sec=1; next}  /^(Hidden system packages:|Shared users:|Queries:)/{sec=0}  sec && /^  Package \[/{pkg=$0; sub(/^  Package \[/,"",pkg); sub(/\].*/,"",pkg); n++; tp=0; next}  sec && /^    codePath=\/data\/app/{tp=1}  sec && pkg!=""  && tp && /^    (pkg)?[Ff]lags=\[/ && /DEBUGGABLE/{ if(!seen[pkg]){seen[pkg]=1; c++; if(c<=10) l=l pkg ","} }  END{ if(dead||NR==0){print "UNMEASURED dumpsys package did not answer"; exit} if(n+0==0){print "UNMEASURED dumpsys package answered but published no package block"; exit} sub(/,$/,"",l); print "debuggable_apps=" c+0 " of " n+0 " packages" (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^debuggable_apps=0 '''
 level = "warning"
 description = "Third-party apps with debuggable flag enabled"
 remediation = "Uninstall debuggable apps: pm uninstall <package>. Replace with release (non-debug) builds."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "APPS"
@@ -122,7 +122,7 @@ empty_is_safe = true
 [[checks]]
 category = "APPS"
 label = "Running Services Count"
-command = '''D=$(dumpsys activity services 2>/dev/null); case "$D" in ""|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*|*"does not exist"*|*"Found 0 services"*) echo "UNMEASURED dumpsys activity services did not answer";; *) printf '%s\n' "$D" | grep -E 'package|process' | wc -l;; esac'''
+command = '''dumpsys activity services 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{d=1;exit} /package|process/{c++} END{if(d||NR==0) print "UNMEASURED dumpsys activity services did not answer"; else print c+0}''''
 safe_pattern = ".*"
 level = "info"
 description = "Running services on device"
@@ -131,23 +131,23 @@ remediation = "Review running services and stop unnecessary ones: am stopservice
 [[checks]]
 category = "APPS"
 label = "Xposed Framework"
-command = '''P=$(pm list packages 2>/dev/null | grep -iE 'xposed'); if [ -n "$P" ]; then printf '%s\n' "$P"; elif pm list packages >/dev/null 2>&1; then :; else strings -a /data/system/packages.xml 2>/dev/null | grep -iE 'xposed' | sort -u; fi'''
-safe_pattern = "^$"
+command = '''N=$(pm list packages 2>/dev/null | grep -c "^package:"); [ -z "$N" ] && N=0; if [ "$N" = "0" ]; then echo "UNMEASURED pm list packages returned no packages"; exit 0; fi; C=$(pm list packages 2>/dev/null | sed "s/^package://" | grep -iE 'xposed' | head -10 | grep -c .); [ -z "$C" ] && C=0; echo "xposed_packages=$C of $N packages"'''
+safe_pattern = '''^xposed_packages=0 '''
 level = "warning"
 description = "Xposed framework enables deep system tweaks"
 remediation = "Uninstall Xposed framework and modules: pm uninstall de.robv.android.xposed.installer"
-empty_is_safe = true
+empty_is_safe = false
 binder_optional = true
 
 [[checks]]
 category = "APPS"
 label = "Unapproved APKs in /data/local/tmp"
-command = "ls /data/local/tmp/*.apk 2>/dev/null"
-safe_pattern = "^$"
+command = '''OUT=$(ls -d /data/local/tmp/*.apk 2>&1); N=$(printf "%s\n" "$OUT" | grep -c "^/"); D=$(printf "%s\n" "$OUT" | grep -c "Permission denied"); [ -z "$N" ] && N=0; [ -z "$D" ] && D=0; if [ "$N" = "0" ] && [ "$D" != "0" ]; then echo "UNMEASURED tmp_apks=0 but the path was denied"; else echo "tmp_apks=$N"; fi'''
+safe_pattern = '''^tmp_apks=0$'''
 level = "warning"
 description = "Unauthorized sideloading or testing APKs"
 remediation = "Delete unapproved APKs: rm /data/local/tmp/*.apk"
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "APPS"
@@ -161,12 +161,12 @@ remediation = "Kill unnecessary processes: kill <pid>. Disable unwanted services
 [[checks]]
 category = "APPS"
 label = "Web Server Process"
-command = "(ps -A 2>/dev/null || /system/bin/ps -A) | grep -iE 'nginx|apache|httpd|lighttpd|busybox.*httpd|boa|goahead|uhttpd'"
-safe_pattern = "^$"
+command = '''{ ps -A 2>/dev/null || /system/bin/ps -A 2>/dev/null; } | awk ' NR==1 && /USER|PID/{hdr=1; next}  { p=tolower($NF); sub(/.*\//,"",p); sub(/:.*$/,"",p); if (p ~ /^(nginx|apache|apache2|httpd|lighttpd|boa|goahead|uhttpd|mini_httpd|thttpd)$/) {c++; if(c<=6) l=l p ","} }  END{ if(NR==0){print "UNMEASURED no process listing was obtained"; exit} if(!hdr){print "UNMEASURED the process listing has no header, so ps did not run"; exit} sub(/,$/,"",l); print "web_server_processes=" c+0 " of " NR-1 " processes" (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^web_server_processes=0 '''
 level = "warning"
 description = "Web server running - potential attack surface"
 remediation = "Stop and disable the web server if not required: kill <pid>. Remove the binary if unnecessary."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "APPS"
@@ -364,12 +364,12 @@ remediation = "Force-stop apps using the camera unexpectedly: am force-stop <pac
 [[checks]]
 category = "APPS"
 label = "Overlay Permission (SYSTEM_ALERT_WINDOW)"
-command = '''DUMP=$(dumpsys package 2>/dev/null); for pkg in $(pm list packages -3 2>/dev/null | cut -d: -f2 | head -30); do echo "$DUMP" | grep -A200 "Package.*$pkg" | head -200 | grep -q 'SYSTEM_ALERT_WINDOW.*granted=true' && echo "OVERLAY: $pkg"; done'''
-safe_pattern = "^$"
+command = '''dumpsys package 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{dead=1; exit} /^Packages:/{sec=1; next}  /^(Hidden system packages:|Shared users:|Queries:)/{sec=0}  sec && /^  Package \[/{pkg=$0; sub(/^  Package \[/,"",pkg); sub(/\].*/,"",pkg); n++; tp=0; next}  sec && /^    codePath=\/data\/app/{tp=1}  sec && pkg!=""  && tp && /SYSTEM_ALERT_WINDOW/{ if(!seen[pkg]){seen[pkg]=1; c++; if(c<=10) l=l pkg ","} }  END{ if(dead||NR==0){print "UNMEASURED dumpsys package did not answer"; exit} if(n+0==0){print "UNMEASURED dumpsys package answered but published no package block"; exit} sub(/,$/,"",l); print "overlay_permission_apps=" c+0 " of " n+0 " packages" (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^overlay_permission_apps=0 '''
 level = "warning"
 description = "Third-party apps with draw-over-other-apps permission - enables phishing overlay attacks on POS/banking screens"
 remediation = "Revoke overlay permission: appops set <package> SYSTEM_ALERT_WINDOW deny"
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "APPS"
@@ -383,12 +383,12 @@ remediation = "If an unexpected app is in the foreground, force-stop it: am forc
 [[checks]]
 category = "APPS"
 label = "Backup-Enabled Apps (allowBackup)"
-command = '''for pkg in $(pm list packages -3 2>/dev/null | cut -d: -f2 | head -20); do dumpsys package $pkg 2>/dev/null | grep -q 'allowBackup=true' && echo "BACKUP_ON: $pkg"; done'''
-safe_pattern = "^$"
+command = '''dumpsys package 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{dead=1; exit} /^Packages:/{sec=1; next}  /^(Hidden system packages:|Shared users:|Queries:)/{sec=0}  sec && /^  Package \[/{pkg=$0; sub(/^  Package \[/,"",pkg); sub(/\].*/,"",pkg); n++; tp=0; next}  sec && /^    codePath=\/data\/app/{tp=1}  sec && pkg!=""  && tp && /^    pkgFlags=\[/ && /ALLOW_BACKUP/{ if(!seen[pkg]){seen[pkg]=1; c++; if(c<=10) l=l pkg ","} }  END{ if(dead||NR==0){print "UNMEASURED dumpsys package did not answer"; exit} if(n+0==0){print "UNMEASURED dumpsys package answered but published no package block"; exit} sub(/,$/,"",l); print "backup_enabled_apps=" c+0 " of " n+0 " packages" (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^backup_enabled_apps=0 '''
 level = "warning"
 description = "Third-party apps with allowBackup=true - ADB backup can extract app data including credentials and tokens"
 remediation = "Disable ADB backup globally: settings put secure backup_enabled 0. Contact app developers to set allowBackup=false."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "APPS"
@@ -413,9 +413,9 @@ empty_is_safe = true
 [[checks]]
 category = "APPS"
 label = "Third-party Shared UID Packages"
-command = '''dumpsys package 2>/dev/null | grep 'SharedUser:' | grep -vE '(android\.|com\.android\.|com\.google\.)' | head -10'''
-safe_pattern = "^$"
-empty_is_safe = true
+command = '''dumpsys package 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{dead=1; exit} /^Packages:/{sec=1; next}  /^(Hidden system packages:|Shared users:|Queries:)/{sec=0}  sec && /^  Package \[/{pkg=$0; sub(/^  Package \[/,"",pkg); sub(/\].*/,"",pkg); n++; tp=0; next}  sec && /^    codePath=\/data\/app/{tp=1}  sec && pkg!=""  && tp && /^    sharedUser=/ && $0 !~ /android\.uid\.|com\.android\.|com\.google\./{ if(!seen[pkg]){seen[pkg]=1; c++; if(c<=10) l=l pkg ","} }  END{ if(dead||NR==0){print "UNMEASURED dumpsys package did not answer"; exit} if(n+0==0){print "UNMEASURED dumpsys package answered but published no package block"; exit} sub(/,$/,"",l); print "thirdparty_shared_uid=" c+0 " of " n+0 " packages" (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^thirdparty_shared_uid=0 '''
+empty_is_safe = false
 level = "warning"
 description = "Non-system apps sharing UIDs may indicate privilege escalation risk. Apps sharing a UID run in the same process sandbox and can access each other's data."
 remediation = "Uninstall apps sharing UIDs unless they are from the same trusted vendor: pm uninstall <package>"
@@ -423,10 +423,10 @@ remediation = "Uninstall apps sharing UIDs unless they are from the same trusted
 [[checks]]
 category = "APPS"
 label = "System Apps Signed with v1-only Signature Scheme"
-command = '''for pkg in $(pm list packages -s 2>/dev/null | sed 's/^package://' | head -50); do info=$(dumpsys package "$pkg" 2>/dev/null | grep -E 'signatures=|signingInfo' | head -1); echo "$pkg: $info"; done | grep -i 'v1' | head -10'''
-safe_pattern = "^$"
+command = '''dumpsys package 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{dead=1; exit} /^Packages:/{sec=1; next}  /^(Hidden system packages:|Shared users:|Queries:)/{sec=0}  sec && /^  Package \[/{pkg=$0; sub(/^  Package \[/,"",pkg); sub(/\].*/,"",pkg); n++; tp=0; next}  sec && /^    codePath=\/data\/app/{tp=1}  sec && /^    apkSigningVersion=/{v=$0; sub(/.*apkSigningVersion=/,"",v); if(v==1 && !seen[pkg]){seen[pkg]=1; c++; if(c<=10) l=l pkg ","} if(v!="" ) tot++}  END{ if(dead||NR==0){print "UNMEASURED dumpsys package did not answer"; exit} if(tot+0==0){print "UNMEASURED dumpsys package published no apkSigningVersion field"; exit} sub(/,$/,"",l); print "v1_only_signed=" c+0 " of " tot+0 " signed packages" (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^v1_only_signed=0 '''
 level = "warning"
-empty_is_safe = true
+empty_is_safe = false
 null_is_safe = false
 description = "System apps signed only with the JAR (v1) signature scheme are vulnerable to Janus-style (CVE-2017-13156) tampering. Modern apps should use signature scheme v2 or v3 (or v4 with incremental). Empty output means no v1-only system apps were found in the sampled set."
 remediation = "Ensure all system apps are signed with APK signature scheme v2 or v3. Rebuild or re-sign affected apps using apksigner with --v2-signing-enabled and --v3-signing-enabled."
@@ -434,10 +434,10 @@ remediation = "Ensure all system apps are signed with APK signature scheme v2 or
 [[checks]]
 category = "APPS"
 label = "Apps Requesting QUERY_ALL_PACKAGES"
-command = '''pm list packages -U 2>/dev/null | head -1 >/dev/null; for pkg in $(pm list packages 2>/dev/null | sed 's/^package://' | head -200); do dumpsys package "$pkg" 2>/dev/null | grep -q 'QUERY_ALL_PACKAGES' && echo "$pkg"; done | head -20'''
-safe_pattern = "^$"
+command = '''dumpsys package 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{dead=1; exit} /^Packages:/{sec=1; next}  /^(Hidden system packages:|Shared users:|Queries:)/{sec=0}  sec && /^  Package \[/{pkg=$0; sub(/^  Package \[/,"",pkg); sub(/\].*/,"",pkg); n++; tp=0; next}  sec && /^    codePath=\/data\/app/{tp=1}  sec && pkg!=""  && tp && /QUERY_ALL_PACKAGES/{ if(!seen[pkg]){seen[pkg]=1; c++; if(c<=10) l=l pkg ","} }  END{ if(dead||NR==0){print "UNMEASURED dumpsys package did not answer"; exit} if(n+0==0){print "UNMEASURED dumpsys package answered but published no package block"; exit} sub(/,$/,"",l); print "query_all_packages_apps=" c+0 " of " n+0 " packages" (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^query_all_packages_apps=0 '''
 level = "warning"
-empty_is_safe = true
+empty_is_safe = false
 null_is_safe = false
 description = "QUERY_ALL_PACKAGES (Android 11+) lets an app enumerate every installed package on the device, bypassing the new package-visibility restrictions. Legitimate uses are narrow (launchers, antivirus). Many sideloaded or adware apps abuse it."
 remediation = "Review each listed app. Uninstall or revoke the permission for any app whose legitimate function does not require enumerating all installed packages."
@@ -445,10 +445,10 @@ remediation = "Review each listed app. Uninstall or revoke the permission for an
 [[checks]]
 category = "APPS"
 label = "Apps Requesting REQUEST_INSTALL_PACKAGES"
-command = '''for pkg in $(pm list packages 2>/dev/null | sed 's/^package://' | head -200); do dumpsys package "$pkg" 2>/dev/null | grep -q 'REQUEST_INSTALL_PACKAGES' && echo "$pkg"; done | head -20'''
-safe_pattern = "^$"
+command = '''dumpsys package 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{dead=1; exit} /^Packages:/{sec=1; next}  /^(Hidden system packages:|Shared users:|Queries:)/{sec=0}  sec && /^  Package \[/{pkg=$0; sub(/^  Package \[/,"",pkg); sub(/\].*/,"",pkg); n++; tp=0; next}  sec && /^    codePath=\/data\/app/{tp=1}  sec && pkg!=""  && tp && /REQUEST_INSTALL_PACKAGES/{ if(!seen[pkg]){seen[pkg]=1; c++; if(c<=10) l=l pkg ","} }  END{ if(dead||NR==0){print "UNMEASURED dumpsys package did not answer"; exit} if(n+0==0){print "UNMEASURED dumpsys package answered but published no package block"; exit} sub(/,$/,"",l); print "request_install_apps=" c+0 " of " n+0 " packages" (c+0 ? " [" l "]" : "") }''''
+safe_pattern = '''^request_install_apps=0 '''
 level = "warning"
-empty_is_safe = true
+empty_is_safe = false
 null_is_safe = false
 description = "REQUEST_INSTALL_PACKAGES lets an app prompt the user to sideload APKs. Necessary for app stores, browsers, and file managers; abused by malware to drop payloads. On a locked-down kiosk or POS device the list should ideally be empty or limited to the OEM updater."
 remediation = "Review each listed app. On kiosk/POS devices, restrict this permission to the OEM update agent only; revoke it for browsers, file managers, and unknown apps."
@@ -493,7 +493,7 @@ remediation = "Review each package against the OEM's documented system component
 id = "APP-PRIVAPP-001"
 category = "APPS"
 label = "Privileged App Permission Allowlist"
-command = '''F=$(ls /system/etc/permissions/privapp-permissions*.xml /vendor/etc/permissions/privapp-permissions*.xml /product/etc/permissions/privapp-permissions*.xml 2>/dev/null | wc -l); N=$(cat /system/etc/permissions/privapp-permissions*.xml /vendor/etc/permissions/privapp-permissions*.xml 2>/dev/null | grep -c '<permission'); echo "allowlist_files=${F:-0} granted_permissions=${N:-0}"'''
+command = '''P="/system/etc/permissions /system_ext/etc/permissions /vendor/etc/permissions /product/etc/permissions /odm/etc/permissions /oem/etc/permissions"; G=""; for d in $P; do G="$G $d/privapp-permissions*.xml"; done; F=$(ls $G 2>/dev/null | wc -l); N=$(cat $G 2>/dev/null | grep -c '<permission'); echo "allowlist_files=${F:-0} granted_permissions=${N:-0}"'''
 safe_pattern = "."
 level = "info"
 empty_is_safe = false
@@ -517,7 +517,7 @@ risk_if_fail = "Arbitrary code execution in the context of any process whose com
 id = "APP-SIGV4-001"
 category = "APPS"
 label = "APK Signature Scheme Distribution"
-command = '''D=$(dumpsys package 2>/dev/null); I=$(find /data/app -maxdepth 4 -name '*.idsig' 2>/dev/null | wc -l); case "$D" in ""|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*|*"Found 0 services"*) echo "UNMEASURED dumpsys package did not answer; idsig_files=$I";; *) V=$(printf '%s\n' "$D" | grep -oE 'apkSigningVersion=[0-9]+' | sort | uniq -c | awk '{printf "v%s=%s ", substr($2,18), $1}'); echo "${V:-no_signing_info} idsig_files=$I";; esac'''
+command = '''I=$(find /data/app -maxdepth 4 -name '*.idsig' 2>/dev/null | wc -l); V=$(dumpsys package 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{d=1;exit} {s=$0; while(match(s,/apkSigningVersion=[0-9]+/)){v=substr(s,RSTART+18,RLENGTH-18); n[v]++; s=substr(s,RSTART+RLENGTH)}} END{if(d||NR==0){print "DEAD"; exit} o=""; for(k in n) o=o "v" k "=" n[k] " "; print (o==""?"no_signing_info":o)}'); case "$V" in DEAD|"") echo "UNMEASURED dumpsys package did not answer; idsig_files=${I:-0}";; *) echo "$V idsig_files=${I:-0}";; esac'''
 safe_pattern = "."
 level = "info"
 empty_is_safe = false
@@ -554,7 +554,7 @@ binder_optional = true
 id = "APP-EXPORTED-001"
 category = "APPS"
 label = "Exported Components Without Permission (Third-Party)"
-command = '''D=$(dumpsys package 2>/dev/null); case "$D" in ""|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*|*"Found 0 services"*) echo "UNMEASURED dumpsys package did not answer";; *) E=$(printf '%s' "$D" | grep -c 'exported=true'); P=$(printf '%s' "$D" | grep -c 'permission='); echo "exported_components=${E:-0} with_permission_declared=${P:-0}";; esac'''
+command = '''dumpsys package 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{d=1;exit} /exported=true/{e++} /[^.]permission=/{p++} /^  Package \[/{pk++} END{if(d||NR==0){print "UNMEASURED dumpsys package did not answer"; exit} if(e+0==0 && p+0==0){printf "NOT_OBSERVABLE dumpsys package lists %d packages but publishes no component detail to a non-root shell, so exported components cannot be counted from it\n", pk+0; exit} printf "exported_components=%d with_permission_declared=%d packages=%d\n", e+0, p+0, pk+0}''''
 safe_pattern = "."
 level = "verify"
 empty_is_safe = false
@@ -578,7 +578,7 @@ remediation = "Enumerate each receiver and determine what its code exposes. Remo
 id = "APP-SIGV1ONLY-001"
 category = "APPS"
 label = "Packages Without a v2 or Newer APK Signature"
-command = '''D="/data/app /system/app /system/priv-app /vendor/app /product/app /system_ext/app"; L=$(find $D -maxdepth 4 -name '*.apk' 2>/dev/null | head -400); if [ -z "$L" ]; then if find $D -maxdepth 1 2>&1 | grep -qi 'permission denied'; then echo "UNMEASURED application directories are not readable from this shell"; else echo "UNMEASURED no APK found under the standard application paths"; fi; exit 0; fi; V1=0; V2=0; UN=0; N=0; BAD=""; for f in $L; do N=$((N+1)); SZ=$(wc -c < "$f" 2>/dev/null); if [ -z "$SZ" ] || [ "$SZ" -le 100 ] 2>/dev/null; then UN=$((UN+1)); continue; fi; EO=$((SZ-22)); SIG=$(dd if="$f" bs=1 skip=$EO count=4 2>/dev/null | od -An -v -tx1 | tr -d ' \n'); if [ "$SIG" != "504b0506" ]; then UN=$((UN+1)); continue; fi; C=$(dd if="$f" bs=1 skip=$((EO+16)) count=4 2>/dev/null | od -An -v -tx1 | tr -d ' \n'); CD=$((0x$(printf '%s' "$C" | cut -c7-8)$(printf '%s' "$C" | cut -c5-6)$(printf '%s' "$C" | cut -c3-4)$(printf '%s' "$C" | cut -c1-2))); if [ "$CD" -le 16 ] 2>/dev/null; then UN=$((UN+1)); continue; fi; M=$(dd if="$f" bs=1 skip=$((CD-16)) count=16 2>/dev/null | od -An -v -tx1 | tr -d ' \n'); if [ "$M" = "41504b2053696720426c6f636b203432" ]; then V2=$((V2+1)); else V1=$((V1+1)); BAD="$BAD $f"; fi; done; if [ "$V1" = "0" ] && [ "$V2" = "0" ]; then echo "UNMEASURED $N APKs located but none could be parsed, unreadable=$UN"; exit 0; fi; echo "v1_only=$V1 v2plus=$V2 unparsed=$UN scanned=$N"; [ -n "$BAD" ] && printf '%s\n' $BAD | head -20; exit 0'''
+command = '''D="/data/app /system/app /system/priv-app /system/system_ext/app /system/system_ext/priv-app /system_ext/app /system_ext/priv-app /vendor/app /vendor/priv-app /product/app /product/priv-app /odm/app /odm/priv-app /oem/app /oem/priv-app"; L=$(find $D -maxdepth 4 -name '*.apk' 2>/dev/null | head -400); if [ -z "$L" ]; then if find $D -maxdepth 1 2>&1 | grep -qi 'permission denied'; then echo "UNMEASURED application directories are not readable from this shell"; else echo "UNMEASURED no APK found under the standard application paths"; fi; exit 0; fi; V1=0; V2=0; UN=0; N=0; BAD=""; for f in $L; do N=$((N+1)); SZ=$(wc -c < "$f" 2>/dev/null); if [ -z "$SZ" ] || [ "$SZ" -le 100 ] 2>/dev/null; then UN=$((UN+1)); continue; fi; EO=$((SZ-22)); SIG=$(dd if="$f" bs=1 skip=$EO count=4 2>/dev/null | od -An -v -tx1 | tr -d ' \n'); if [ "$SIG" != "504b0506" ]; then UN=$((UN+1)); continue; fi; C=$(dd if="$f" bs=1 skip=$((EO+16)) count=4 2>/dev/null | od -An -v -tx1 | tr -d ' \n'); CD=$((0x$(printf '%s' "$C" | cut -c7-8)$(printf '%s' "$C" | cut -c5-6)$(printf '%s' "$C" | cut -c3-4)$(printf '%s' "$C" | cut -c1-2))); if [ "$CD" -le 16 ] 2>/dev/null; then UN=$((UN+1)); continue; fi; M=$(dd if="$f" bs=1 skip=$((CD-16)) count=16 2>/dev/null | od -An -v -tx1 | tr -d ' \n'); if [ "$M" = "41504b2053696720426c6f636b203432" ]; then V2=$((V2+1)); else V1=$((V1+1)); BAD="$BAD $f"; fi; done; if [ "$V1" = "0" ] && [ "$V2" = "0" ]; then echo "UNMEASURED $N APKs located but none could be parsed, unreadable=$UN"; exit 0; fi; echo "v1_only=$V1 v2plus=$V2 unparsed=$UN scanned=$N"; [ -n "$BAD" ] && printf '%s\n' $BAD | head -20; exit 0'''
 safe_pattern = '''^v1_only=0\b'''
 level = "warning"
 empty_is_safe = false
@@ -589,7 +589,7 @@ remediation = "Re-sign the listed packages with apksigner using scheme v2 or lat
 id = "APP-TARGETSDK-001"
 category = "APPS"
 label = "Packages Targeting an SDK Below the Cleartext Default"
-command = '''D=$(dumpsys package packages 2>/dev/null); case "$D" in ""|*"Can't find service"*|*"Failure calling service"*|*"Failed transaction"*|*"Found 0 services"*) echo "UNMEASURED dumpsys package did not answer"; exit 0;; esac; L=$(printf '%s\n' "$D" | grep -oE 'targetSdk=[0-9]+' | grep -oE '[0-9]+$'); if [ -z "$L" ]; then echo "UNMEASURED dumpsys package answered but reported no targetSdk values"; exit 0; fi; TOT=0; LOW=0; MIN=999; for v in $L; do TOT=$((TOT+1)); if [ "$v" -lt "$MIN" ] 2>/dev/null; then MIN=$v; fi; if [ "$v" -lt 28 ] 2>/dev/null; then LOW=$((LOW+1)); fi; done; echo "legacy_targetsdk=$LOW of $TOT packages min_observed=$MIN threshold=28"'''
+command = '''dumpsys package packages 2>/dev/null | awk 'NR<=5 && /Can.t find service|Failure calling service|Failed transaction|does not exist|Found 0 services/{d=1;exit} {s=$0; while(match(s,/targetSdk=[0-9]+/)){v=substr(s,RSTART+10,RLENGTH-10)+0; t++; if(mn==""||v<mn) mn=v; if(v<28) low++; s=substr(s,RSTART+RLENGTH)}} END{if(d||NR==0){print "UNMEASURED dumpsys package did not answer"; exit} if(t==0){print "UNMEASURED dumpsys package answered but reported no targetSdk values"; exit} printf "legacy_targetsdk=%d of %d packages min_observed=%d threshold=28\n", low+0, t, mn}''''
 safe_pattern = "^legacy_targetsdk=0 "
 level = "warning"
 empty_is_safe = false
