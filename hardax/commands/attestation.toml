@@ -1,5 +1,4 @@
 # attestation - 26 checks
-# Values are byte-identical to the JSON bundle this replaced.
 # Multi-line literal strings ('''...''') hold shell and regex verbatim:
 # no escaping, and what you read is what runs on the device.
 
@@ -293,6 +292,5 @@ command = '''S=$(getprop ro.boot.secureboot 2>/dev/null); F=$(getprop ro.boot.fu
 safe_pattern = "."
 level = "verify"
 empty_is_safe = false
-requires_manual_review = true
 description = "Reports the boot properties that OEMs use to expose secure boot fuse and hardware provisioning state. On a production device the secure boot fuse is blown, permanently binding the boot ROM to the vendor's root key, and an unblown fuse means the entire chain of trust that Verified Boot and key attestation rest on can be bypassed by flashing an unsigned bootloader. Property names are entirely OEM-specific and many vendors expose none of this to Linux, so this is a best-effort evidence collector reported for review rather than a pass or fail. Definitive fuse state requires vendor tooling or hardware inspection and cannot be established from a shell."
 remediation = "Confirm with the SoC vendor that the secure boot fuse is blown on production units and that engineering samples with unblown fuses are tracked and never shipped. Treat any device where this cannot be established as untrusted for attestation purposes."

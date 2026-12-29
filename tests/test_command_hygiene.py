@@ -1043,3 +1043,40 @@ def test_a_refused_read_is_not_counted_as_zero():
         "it was readable, so a refused read is reported as zero:\n\n%s\n\n"
         "Keep stderr, branch on the refusal and emit UNMEASURED."
         % (len(offenders), "\n".join(offenders)))
+
+
+def test_no_socket_probe_relies_on_netstat_listen_flag():
+    """toybox netstat parses -l and ignores it, so a command that filters
+    listeners with the flag alone reads the whole connection table, and an
+    outbound ESTABLISHED row is scored as an exposed listener. Listeners must
+    be selected from the state column instead."""
+    offenders = []
+    for chk in load_all_checks():
+        cmd = chk.get("command", "")
+        if "netstat" not in cmd:
+            continue
+        for part in re.findall(r"netstat\s+(-[a-zA-Z]+)", cmd):
+            if "l" in part:
+                offenders.append(f"{chk.get('_file')}: {chk.get('label')}: netstat {part}")
+    assert not offenders, (
+        "netstat -l is ignored by toybox; select LISTEN from the state column:\n  "
+        + "\n  ".join(offenders)
+    )
+
+
+def test_port_matching_reads_the_local_address_column():
+    """Grepping a port out of a whole netstat or ss line also matches the
+    foreign address column, so an outbound connection to a flagged port is
+    reported as a local listener."""
+    offenders = []
+    for chk in load_all_checks():
+        cmd = chk.get("command", "")
+        if "netstat" not in cmd and "ss -" not in cmd:
+            continue
+        # a port-set grep applied to the raw table, with no awk column select
+        if re.search(r"grep -E ['\"]?:\(\d+(\|\d+)+\)", cmd) and "awk" not in cmd:
+            offenders.append(f"{chk.get('_file')}: {chk.get('label')}")
+    assert not offenders, (
+        "match the port on the local-address column, not the whole line:\n  "
+        + "\n  ".join(offenders)
+    )

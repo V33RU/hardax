@@ -1,5 +1,4 @@
 # boot_security - 36 checks
-# Values are byte-identical to the JSON bundle this replaced.
 # Multi-line literal strings ('''...''') hold shell and regex verbatim:
 # no escaping, and what you read is what runs on the device.
 
@@ -300,7 +299,6 @@ safe_pattern = "."
 level = "verify"
 description = "Attestation and integrity spoofing tooling commonly forges the security patch level alongside the boot state, so that a device running an outdated build advertises a current patch date. This collects the system patch level, the vendor patch level, and the build date for comparison. Two signals matter on review. A security patch level dated after the build date is impossible on an honest device, because a build cannot ship a patch that did not exist when it was compiled. A large gap between the system and vendor patch levels indicates a partial or forged update. Reported at verify level rather than as an automatic failure because the comparison needs date arithmetic that is not portable across the shells found on Android, and because a modest system-to-vendor skew is normal on real firmware."
 remediation = "Compare system_spl against build_date. If the patch level is newer than the build date, the value is forged: locate and remove the spoofing module. If both are genuine but old, apply the vendor OTA to bring the device to a current patch level."
-requires_manual_review = true
 
 [[checks]]
 id = "BOOT-FASTBOOTD-001"

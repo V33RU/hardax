@@ -93,8 +93,6 @@ try:
         flag = sys.argv[_idx]
         if flag == "--net-debug":
             os.environ["HARDAX_NET_DEBUG"] = "1"
-        elif flag == "--net-strict":
-            os.environ["HARDAX_NET_STRICT"] = "1"
         elif flag == "--cert-debug":
             os.environ["HARDAX_CERT_DEBUG"] = "1"
         elif flag == "--cert-limit":
@@ -109,7 +107,6 @@ except Exception:
     pass
 
 NET_DEBUG = bool(os.environ.get("HARDAX_NET_DEBUG"))
-NET_STRICT = bool(os.environ.get("HARDAX_NET_STRICT"))
 CERT_DEBUG = bool(os.environ.get("HARDAX_CERT_DEBUG"))
 
 try:
@@ -1849,7 +1846,9 @@ def runChecks(device: Device, checks: List[Dict[str, Any]],
                 "expected_secure_state": chk.get("expected_secure_state", ""),
                 "control_area": chk.get("control_area", ""),
                 "nist_800_53": chk.get("nist_800_53", ""),
-                "cis_id": chk.get("cis_id", ""), "tags": chk.get("tags", []),
+                "nist_800_121": chk.get("nist_800_121", ""),
+                "cis_id": chk.get("cis_id", ""),
+                "cis_level": chk.get("cis_level", ""), "tags": chk.get("tags", []),
                 "needs_verification": True, "baseline": "",
                 "remediation": chk.get("remediation", ""),
             })
@@ -2225,7 +2224,9 @@ def runChecks(device: Device, checks: List[Dict[str, Any]],
             "expected_secure_state": chk.get("expected_secure_state", ""),
             "control_area": chk.get("control_area", ""),
             "nist_800_53": chk.get("nist_800_53", ""),
+            "nist_800_121": chk.get("nist_800_121", ""),
             "cis_id": chk.get("cis_id", ""),
+            "cis_level": chk.get("cis_level", ""),
             "tags": chk.get("tags", []),
             "needs_verification": needsVerification,
             "baseline": baselineState,
@@ -2399,15 +2400,19 @@ def auditCertificates(device: Device) -> List[Dict[str, Any]]:
     """Pull and analyze system + user certificates from the device (no artificial limit)."""
     certs: List[Dict[str, Any]] = []
     import warnings
-    from cryptography.utils import CryptographyDeprecationWarning
-    warnings.filterwarnings('ignore', category=CryptographyDeprecationWarning)
     try:
+        from cryptography.utils import CryptographyDeprecationWarning
         from cryptography import x509
         from cryptography.hazmat.backends import default_backend
     except Exception:
+        # Every cryptography import belongs inside this guard. With the warning
+        # filter imported above it, a missing or broken cryptography aborted the
+        # whole audit here instead of reaching this branch, and the caller had
+        # already spent a full device sweep by then.
         if CERT_DEBUG:
             print("[cert-debug] cryptography not available; skipping cert parse")
         return []
+    warnings.filterwarnings('ignore', category=CryptographyDeprecationWarning)
 
     certFiles = _findCertFiles(device)
     if CERT_DEBUG:
@@ -2587,7 +2592,8 @@ def certificateFindings(certs: Optional[List[Dict[str, Any]]]) -> List[Dict[str,
             "bucket": bucketFromLevel(level), "status": status, "matched": "False",
             "command": CERT_ANALYSIS_COMMAND, "result": result, "description": desc,
             "why": "", "risk_if_fail": "", "expected_secure_state": "",
-            "control_area": "", "nist_800_53": "", "cis_id": "", "tags": [],
+            "control_area": "", "nist_800_53": "", "nist_800_121": "",
+            "cis_id": "", "cis_level": "", "tags": [],
             "needs_verification": status == "VERIFY", "baseline": "",
             "remediation": rem,
         }
@@ -2745,7 +2751,8 @@ def writeCsvReport(path: str, rows: List[Dict[str, Any]]) -> None:
     fieldnames = ["timestamp", "category", "id", "label", "level", "severity",
                   "bucket", "status", "matched", "command", "result", "description",
                   "why", "risk_if_fail", "expected_secure_state", "nist_800_53",
-                  "cis_id", "tags", "baseline", "remediation"]
+                  "nist_800_121", "cis_id", "cis_level", "tags", "baseline",
+                  "remediation"]
     with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fieldnames)
         w.writeheader()
@@ -2890,7 +2897,8 @@ def writeXlsxReport(path: str, deviceInfo: Dict[str, str],
             # returned. Without these a Status column is an unsupported claim.
             ("Basis", 46), ("Device stdout", 44), ("Device stderr", 34), ("Exit code", 9),
             ("Description", 46), ("Remediation", 46),
-            ("NIST 800-53", 16), ("CIS", 9), ("Tags", 20), ("Baseline", 12)]
+            ("NIST 800-53", 16), ("NIST 800-121", 16), ("CIS", 9),
+            ("CIS level", 9), ("Tags", 20), ("Baseline", 12)]
     _hdr(wf, 1, [c[0] for c in cols], [c[1] for c in cols])
     for ri, row in enumerate(rows, start=2):
         _ev = row.get("evidence") or {}
@@ -2905,7 +2913,9 @@ def writeXlsxReport(path: str, deviceInfo: Dict[str, str],
                 (_ev.get("stderr") or "")[:2000],
                 "" if _ev.get("exit_code") is None else str(_ev.get("exit_code")),
                 row.get("description", ""), row.get("remediation", ""),
-                row.get("nist_800_53", ""), row.get("cis_id", ""), tags, row.get("baseline", "")]
+                row.get("nist_800_53", ""), row.get("nist_800_121", ""),
+                row.get("cis_id", ""), row.get("cis_level", ""), tags,
+                row.get("baseline", "")]
         for ci, val in enumerate(vals, 1):
             wf.cell(ri, ci, _xv(val)).alignment = WRAP
         st = row.get("status", "")
@@ -3192,15 +3202,22 @@ def writeHtmlReport(htmlPath: str, deviceInfo: Dict[str, str],
                 chips.append(f'<span class="meta-chip id-chip">{htmlEscape(str(r["id"]))}</span>')
             if r.get("nist_800_53"):
                 chips.append(f'<span class="meta-chip">NIST {htmlEscape(str(r["nist_800_53"]))}</span>')
+            if r.get("nist_800_121"):
+                chips.append(f'<span class="meta-chip">NIST 800-121 {htmlEscape(str(r["nist_800_121"]))}</span>')
             if r.get("cis_id"):
-                chips.append(f'<span class="meta-chip">CIS {htmlEscape(str(r["cis_id"]))}</span>')
+                cisTxt = str(r["cis_id"])
+                if r.get("cis_level"):
+                    cisTxt += f' ({r["cis_level"]})'
+                chips.append(f'<span class="meta-chip">CIS {htmlEscape(cisTxt)}</span>')
             tagList = r.get("tags") or []
             tagList = tagList if isinstance(tagList, list) else []
             for t in tagList[:6]:
                 chips.append(f'<span class="meta-chip tag-chip">{htmlEscape(str(t))}</span>')
             metaHtml = f'\n            <div class="meta-row">{"".join(chips)}</div>' if chips else ""
 
-            searchExtra = (str(r.get("id", "")) + " " + str(r.get("nist_800_53", "")) + " "
+            searchExtra = (str(r.get("id", "")) + " " + str(r.get("nist_800_53", ""))
+                           + " " + str(r.get("nist_800_121", ""))
+                           + " " + str(r.get("cis_id", "")) + " "
                            + " ".join(str(x) for x in tagList)).lower().strip()
 
             itemsHtml.append(f'''
@@ -3389,8 +3406,9 @@ Examples:
                     choices=["ollama", "anthropic", "openai"],
                     help="LLM backend for --ai (default: ollama, fully local/offline)")
     ap.add_argument("--ai-model", default="",
-                    help="Model name override (default per provider, e.g. llama3, "
-                         "claude-3-5-haiku-latest, gpt-4o-mini)")
+                    help="Model name, passed to the provider verbatim. Any model the "
+                         "provider accepts works. Defaults: ollama llama3, anthropic "
+                         "claude-haiku-5-5, openai gpt-4o-mini")
     ap.add_argument("--ai-key", default="",
                     help="API key for cloud providers (else read from ANTHROPIC_API_KEY "
                          "/ OPENAI_API_KEY env var). Never stored or logged.")

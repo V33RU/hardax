@@ -86,9 +86,6 @@
         "requires_output": {
           "type": "boolean"
         },
-        "requires_manual_review": {
-          "type": "boolean"
-        },
         "requires_root": {
           "type": "boolean"
         },
@@ -102,16 +99,7 @@
         "risk_if_fail": {
           "type": "string"
         },
-        "notes": {
-          "type": "string"
-        },
-        "fail_pattern": {
-          "type": "string"
-        },
         "severity": {
-          "type": "string"
-        },
-        "type": {
           "type": "string"
         },
         "control_area": {
@@ -132,19 +120,10 @@
             "type": "string"
           }
         },
-        "platforms": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
         "nist_800_53": {
           "type": "string"
         },
         "nist_800_121": {
-          "type": "string"
-        },
-        "nist_sp_800_121_rev2": {
           "type": "string"
         },
         "binder_optional": {

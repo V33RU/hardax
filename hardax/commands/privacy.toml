@@ -1,5 +1,4 @@
 # privacy - 42 checks
-# Values are byte-identical to the JSON bundle this replaced.
 # Multi-line literal strings ('''...''') hold shell and regex verbatim:
 # no escaping, and what you read is what runs on the device.
 
@@ -383,7 +382,6 @@ safe_pattern = "."
 level = "verify"
 description = "Android 14 introduced Credential Manager, the unified API that brokers passkeys, passwords, and federated sign-in. The selected providers are recorded in the secure settings credential_service and autofill_service keys as component names. A credential or autofill provider sees every credential the user is offered at sign-in time, so an attacker-installed provider is a full credential interception channel that needs no accessibility service and no root. Reported for review rather than as pass or fail because the legitimate provider differs by deployment (Google Password Manager, an enterprise password manager, an OEM vault), so only an operator can say which component name is expected. A value of 'null' means no provider is selected."
 remediation = "Confirm every component name listed resolves to an approved package. Remove unrecognised providers, and on managed fleets restrict credential and autofill providers through the DPC allowlist so a sideloaded app cannot register as one."
-requires_manual_review = true
 
 [[checks]]
 id = "PRIV-SENSORTOGGLE-001"

@@ -34,10 +34,13 @@ import re
 import sys
 import urllib.request
 import urllib.error
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
+# Defaults are only used when --ai-model is not given. Any provider model name
+# is passed through verbatim, so a newer model can always be selected with
+# --ai-model without changing this table.
 DEFAULT_MODELS = {
-    "anthropic": "claude-3-5-haiku-latest",
+    "anthropic": "claude-haiku-5-5",
     "openai": "gpt-4o-mini",
     "ollama": "llama3",
 }
@@ -185,6 +188,9 @@ def llm_narrative(analysis: Dict[str, Any], *,
         except Exception:
             pass
         print(f"[ai] {provider} HTTP {e.code}: {detail}", file=sys.stderr)
+        if e.code in (400, 404) and model:
+            print(f"[ai] '{model}' was not accepted by {provider}. "
+                  f"Select another with --ai-model <name>.", file=sys.stderr)
         return None
     except Exception as e:  # network, timeout, key, parse - never fatal
         print(f"[ai] narrative skipped ({provider}): {e}", file=sys.stderr)

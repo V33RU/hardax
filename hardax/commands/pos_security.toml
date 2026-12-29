@@ -1,5 +1,4 @@
 # pos_security - 23 checks
-# Values are byte-identical to the JSON bundle this replaced.
 # Multi-line literal strings ('''...''') hold shell and regex verbatim:
 # no escaping, and what you read is what runs on the device.
 
@@ -89,12 +88,12 @@ empty_is_safe = false
 [[checks]]
 category = "POS_SECURITY"
 label = "Remote Desktop Ports"
-command = '''L=$(netstat -tlnp 2>/dev/null); if [ -n "$L" ]; then printf '%s\n' "$L" | grep -E ':(3389|5900|5901|5800|22|5555|4444)[^0-9]' | grep 'LISTEN'; exit 0; fi; S=$(ss -tlnp 2>/dev/null); if [ -n "$S" ]; then printf '%s\n' "$S" | grep -E ':(3389|5900|5901|5800|22|5555|4444)[^0-9]'; exit 0; fi; echo "UNMEASURED neither netstat nor ss returned a socket listing"'''
-safe_pattern = "^$"
+command = '''T=$(netstat -an 2>/dev/null); if [ -n "$T" ]; then printf '%s\n' "$T" | awk '/^tcp/ && $6=="LISTEN" { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (p==0) next; if (p==22||p==3389||p==4444||p==5555||p==5800||p==5900||p==5901) { if (!seen[addr]) { seen[addr]=1; c++; if (c<=8) l=l addr "," } } } END { if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } sub(/,$/,"",l); print "remote_desktop_listen=" c+0 (c+0 ? " [" l "]" : "") }'; exit 0; fi; S=$(ss -tln 2>/dev/null); if [ -n "$S" ]; then printf '%s\n' "$S" | awk '$4 ~ /:[0-9]+$/ { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (p==0) next; if (p==22||p==3389||p==4444||p==5555||p==5800||p==5900||p==5901) { if (!seen[addr]) { seen[addr]=1; c++; if (c<=8) l=l addr "," } } } END { if (NR==0) { print "UNMEASURED ss produced no socket table"; exit } sub(/,$/,"",l); print "remote_desktop_listen=" c+0 (c+0 ? " [" l "]" : "") }'; exit 0; fi; echo "UNMEASURED neither netstat nor ss returned a socket table"'''
+safe_pattern = '''^remote_desktop_listen=0$'''
 level = "critical"
 description = "PCI-DSS 2.2.7: RDP(:3389)/VNC(:5900-5901,:5800)/SSH(:22)/ADB-net(:5555) must be closed. :4444 included as Metasploit/reverse-shell indicator - verify manually if flagged."
 remediation = "Disable remote access services (RDP, VNC, SSH, ADB over network) and block these ports via firewall rules."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "POS_SECURITY"

@@ -1,5 +1,4 @@
 # medical - 12 checks
-# Values are byte-identical to the JSON bundle this replaced.
 # Multi-line literal strings ('''...''') hold shell and regex verbatim:
 # no escaping, and what you read is what runs on the device.
 
@@ -86,12 +85,12 @@ empty_is_safe = false
 id = "MED-PACS-WRITE-001"
 category = "MEDICAL"
 label = "PACS C-STORE Write Endpoint Exposed"
-command = '''L=$(netstat -tlnp 2>/dev/null); if [ -n "$L" ]; then printf '%s\n' "$L" | grep -E ':(104|11112|2762|2761)([^0-9]|$)' | awk '{print $4}'; exit 0; fi; S=$(ss -tlnp 2>/dev/null); if [ -n "$S" ]; then printf '%s\n' "$S" | grep -E ':(104|11112|2762|2761)([^0-9]|$)' | awk '{print $4}'; exit 0; fi; echo "UNMEASURED neither netstat nor ss returned a socket listing"'''
-safe_pattern = '''^(|127\.0\.0\.1:|::1:)'''
+command = '''T=$(netstat -an 2>/dev/null); if [ -n "$T" ]; then printf '%s\n' "$T" | awk '/^tcp/ && $6=="LISTEN" { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (p==0) next; if (host ~ /^127\./ || host ~ /^\[?::1\]?$/) next; if (p==104||p==2761||p==2762||p==11112) { if (!seen[addr]) { seen[addr]=1; c++; if (c<=8) l=l addr "," } } } END { if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } sub(/,$/,"",l); print "pacs_exposed=" c+0 (c+0 ? " [" l "]" : "") }'; exit 0; fi; S=$(ss -tln 2>/dev/null); if [ -n "$S" ]; then printf '%s\n' "$S" | awk '$4 ~ /:[0-9]+$/ { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (p==0) next; if (host ~ /^127\./ || host ~ /^\[?::1\]?$/) next; if (p==104||p==2761||p==2762||p==11112) { if (!seen[addr]) { seen[addr]=1; c++; if (c<=8) l=l addr "," } } } END { if (NR==0) { print "UNMEASURED ss produced no socket table"; exit } sub(/,$/,"",l); print "pacs_exposed=" c+0 (c+0 ? " [" l "]" : "") }'; exit 0; fi; echo "UNMEASURED neither netstat nor ss returned a socket table"'''
+safe_pattern = '''^pacs_exposed=0$'''
 level = "critical"
 description = "DICOM C-STORE ports (104, 11112, 2762 secure, 2761) bound to a non-loopback address with no TLS expose the PACS to anonymous image upload. Attackers have used this to inject crafted DICOM files that pivot into the reading workstation (the DICOM-file-is-a-polyglot class of attack) and to overwrite legitimate studies. Safe outcome: no DICOM port listening, or bound to loopback only."
 remediation = "Bind the C-STORE SCP to loopback and front it with a TLS-terminating reverse proxy that enforces certificate-based AE authentication. Require User Identity Negotiation and reject C-STORE from un-allowlisted Calling AE Titles."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 id = "MED-INSULIN-BLE-001"

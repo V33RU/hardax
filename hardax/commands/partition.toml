@@ -1,5 +1,4 @@
-# partition - 39 checks
-# Values are byte-identical to the JSON bundle this replaced.
+# partition - 42 checks
 # Multi-line literal strings ('''...''') hold shell and regex verbatim:
 # no escaping, and what you read is what runs on the device.
 

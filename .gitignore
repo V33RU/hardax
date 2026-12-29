@@ -10,8 +10,18 @@ dist/
 *.egg-info/
 .eggs/
 
-# Audit output
+# Audit output. Report directories carry a fixed name whatever --out is set
+# to, so they are matched wherever they land, not just under the default dir.
 hardax_output/
+android_audit_output/
+txt_report_*/
+html_report_*/
+json_report_*/
+audit_report.txt
+audit_report.csv
+audit_report.html
+audit_report.xlsx
+audit_report.json
 
 # Editor / OS
 .DS_Store

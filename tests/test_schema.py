@@ -191,3 +191,66 @@ def test_no_shadowed_helpers_within_a_test_file():
         if dupes:
             problems.append("%s: %s" % (os.path.basename(path), sorted(dupes)))
     assert not problems, "module-level names defined twice: " + "; ".join(problems)
+
+
+# Metadata a check may declare that the engine deliberately does not read.
+# Everything else a bundle declares must be consumed somewhere in hardax/, or
+# it is decoration that reads as coverage without being coverage.
+INTENTIONALLY_UNREAD_KEYS = {
+    # Operational note on which checks need root. Nothing gates on it yet; the
+    # engine reports a refused probe as UNMEASURED instead of predicting it.
+    "requires_root",
+}
+
+
+def test_every_declared_metadata_key_is_read_by_the_engine():
+    """A key a bundle declares but no code reads is decoration.
+
+    194 such lines accumulated across the bundles: 41 `requires_manual_review`
+    that were always true, a `[meta]` table left over from an imported
+    testcase format, and 54 real NIST SP 800-121 section mappings split across
+    two spellings of the same key name, none of which reached a report. The
+    compliance ones looked like coverage in the source and were absent from
+    every output. This pins the set, so a new key has to be wired up or
+    declared unread on purpose.
+    """
+    declared = set()
+    for chk in load_all_checks():
+        declared.update(chk.keys())
+    declared.discard("_file")  # added by the loader, not by a bundle
+
+    src = ""
+    for name in ("__init__.py", "ai.py", "analysis.py"):
+        p = os.path.join(REPO_ROOT, "hardax", name)
+        if os.path.isfile(p):
+            src += open(p, encoding="utf-8").read()
+
+    unread = sorted(
+        k for k in declared
+        if k not in INTENTIONALLY_UNREAD_KEYS
+        and f'"{k}"' not in src and f"'{k}'" not in src
+    )
+    assert not unread, (
+        "bundle keys no code reads (wire them into the report or add them to "
+        "INTENTIONALLY_UNREAD_KEYS with a reason): " + ", ".join(unread))
+
+
+def test_compliance_mappings_reach_the_report_row():
+    """The NIST and CIS mappings must survive into a check row.
+
+    nist_800_121 and cis_level were declared on 71 checks and copied into no
+    row, so no report, search index or export could show them. Reading them
+    off the bundle is not enough: the row dict is what every writer consumes.
+    """
+    import hardax
+    for key, expected_min in (("nist_800_121", 54), ("cis_level", 17),
+                              ("nist_800_53", 39), ("cis_id", 17)):
+        carrying = [c for c in load_all_checks() if c.get(key)]
+        assert len(carrying) >= expected_min, (
+            f"{key}: {len(carrying)} checks declare it, expected at least "
+            f"{expected_min}")
+        src = open(os.path.join(REPO_ROOT, "hardax", "__init__.py"),
+                   encoding="utf-8").read()
+        assert f'chk.get("{key}"' in src, (
+            f"{key} is declared on {len(carrying)} checks but never copied "
+            f"onto a check row, so no writer can emit it")

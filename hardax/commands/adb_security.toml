@@ -1,5 +1,4 @@
 # adb_security - 8 checks
-# Values are byte-identical to the JSON bundle this replaced.
 # Multi-line literal strings ('''...''') hold shell and regex verbatim:
 # no escaping, and what you read is what runs on the device.
 
@@ -60,8 +59,8 @@ null_is_safe = true
 id = "ADB-NETWORK-ALLOWLIST-001"
 category = "ADB_SECURITY"
 label = "Network ADB Bound To Loopback Only"
-command = '''P=$(getprop service.adb.tcp.port 2>/dev/null); if [ -z "$P" ] || [ "$P" = "-1" ] || [ "$P" = "0" ]; then echo DISABLED; else ADDRS=$( (netstat -tln 2>/dev/null || ss -tln 2>/dev/null) | grep -E ":$P([^0-9]|$)" | awk '{print $4}'); NONLOOP=$(printf '%s\n' "$ADDRS" | grep -vE '^(127\.0\.0\.1|::1|\[::1\])[:.]'); if [ -n "$NONLOOP" ]; then printf '%s\n' "$NONLOOP" | head -3; else echo LOOPBACK_ONLY; fi; fi'''
-safe_pattern = "^(DISABLED|LOOPBACK_ONLY)$"
+command = '''P=$(getprop service.adb.tcp.port 2>/dev/null); if [ -z "$P" ] || [ "$P" = "-1" ] || [ "$P" = "0" ]; then echo DISABLED; exit 0; fi; T=$(netstat -an 2>/dev/null); if [ -z "$T" ]; then T=$(ss -tln 2>/dev/null); fi; if [ -z "$T" ]; then echo "UNMEASURED neither netstat nor ss returned a socket table"; exit 0; fi; printf '%s\n' "$T" | awk -v port="$P" '($6=="LISTEN" || $1=="LISTEN") && $4 ~ /:[0-9]+$/ { addr=$4; n=split(addr,a,":"); if (a[n]+0 != port+0) next; host=substr(addr,1,length(addr)-length(a[n])-1); if (host ~ /^127\./ || host ~ /^\[?::1\]?$/) { lo++; next } c++; if (c<=3) l=l addr "," } END { if (c+0) { sub(/,$/,"",l); print l } else if (lo+0) print "LOOPBACK_ONLY"; else print "UNMEASURED no socket bound to the advertised adb port" }''''
+safe_pattern = '''^(DISABLED|LOOPBACK_ONLY)$'''
 level = "critical"
 description = "If network ADB is enabled (service.adb.tcp.port set), the adbd socket must bind to loopback only. A non-loopback bind (e.g. 0.0.0.0) exposes ADB to the LAN with no IP allowlist enforcement, which has been used in IoT and POS compromises. This check inspects every bind for the configured port (not just the first) so a dual-stack loopback+wildcard bind cannot mask the exposure."
 remediation = "Disable network ADB ('setprop service.adb.tcp.port -1') or front it with an SSH tunnel. Android core does not provide a per-IP allowlist for adbd; gate access at the network layer (firewall, MAC filter, VLAN)."

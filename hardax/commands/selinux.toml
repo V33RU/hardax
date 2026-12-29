@@ -1,26 +1,13 @@
-# selinux - 30 checks
-# Values are byte-identical to the JSON bundle this replaced.
+# selinux - 31 checks
 # Multi-line literal strings ('''...''') hold shell and regex verbatim:
 # no escaping, and what you read is what runs on the device.
-
-[meta]
-name = "SELinux Testcases - Android + Linux"
-version = "1.0"
-notes = [
-  "Run these commands on the target shell. For Android, typically prefix with: adb shell '<command>'.",
-  "Checks are designed to minimize false positives: only a few are strict pass/fail; most are evidence collectors.",
-  "Some evidence checks may require root (noted per check).",
-]
 
 [[checks]]
 id = "SELINUX_001"
 category = "SELINUX"
 label = "SELinux mode is Enforcing (authoritative)"
-platforms = ["android", "linux"]
-type = "assert"
 command = '''G=""; command -v getenforce >/dev/null 2>&1 && G=$(getenforce 2>/dev/null); V=$(cat /sys/fs/selinux/enforce 2>/dev/null); if [ -n "$G" ]; then printf '%s\n' "$G"; elif [ "$V" = "1" ]; then echo Enforcing; elif [ "$V" = "0" ]; then echo Permissive; elif cat /proc/mounts 2>/dev/null | grep -q selinuxfs; then echo "UNMEASURED selinuxfs mounted but enforce node unreadable"; else echo "UNMEASURED no getenforce and no selinuxfs"; fi'''
 safe_pattern = "^Enforcing$"
-fail_pattern = "^(Permissive|Disabled|UNKNOWN)$"
 level = "critical"
 requires_root = false
 description = "Fail if SELinux is not enforcing. getenforce explicitly reports enforcing/permissive/disabled."
@@ -30,11 +17,8 @@ remediation = "Run 'setenforce 1' to switch to enforcing mode. Set SELINUX=enfor
 id = "SELINUX_002"
 category = "SELINUX"
 label = "Kernel cmdline does not disable SELinux"
-platforms = ["android", "linux"]
-type = "assert"
 command = '''sh -c 'M=$(grep -oE "androidboot\.selinux=permissive|selinux=0|enforcing=0" /proc/cmdline 2>/dev/null | sort -u | tr "\n" " "); if [ -n "$M" ]; then echo "BAD $M"; elif [ -r /proc/cmdline ]; then echo OK; else echo "UNMEASURED /proc/cmdline not readable"; fi''''
 safe_pattern = "^OK$"
-fail_pattern = "^BAD$"
 level = "critical"
 requires_root = false
 description = "Fails only if explicit disable/permissive flags are present in /proc/cmdline."
@@ -44,11 +28,8 @@ remediation = "Remove selinux=0, enforcing=0, or androidboot.selinux=permissive 
 id = "SELINUX_003"
 category = "SELINUX"
 label = "SELinux enable file exists and shows enforcing bit (1)"
-platforms = ["android", "linux"]
-type = "assert"
 command = '''V=$(cat /sys/fs/selinux/enforce 2>/dev/null); if [ -n "$V" ]; then printf '%s\n' "$V"; elif cat /proc/mounts 2>/dev/null | grep -q selinuxfs; then echo "UNMEASURED selinuxfs mounted but enforce node unreadable"; else echo "UNMEASURED selinuxfs not mounted, enforce node not readable"; fi'''
 safe_pattern = "^1$"
-fail_pattern = "^(0|NO_FILE)$"
 level = "critical"
 requires_root = false
 description = "Checks /sys/fs/selinux/enforce (1=enforcing, 0=permissive). Missing file suggests SELinux not mounted/enabled."
@@ -58,11 +39,8 @@ remediation = "Run 'echo 1 > /sys/fs/selinux/enforce' as root. If the file is mi
 id = "SELINUX_004"
 category = "SELINUX"
 label = "SELinux policy is present (policy node exists)"
-platforms = ["android", "linux"]
-type = "assert"
 command = '''if ls /sys/fs/selinux/policy >/dev/null 2>&1 || ls /sys/fs/selinux/enforce >/dev/null 2>&1 || command -v getenforce >/dev/null 2>&1; then echo PRESENT; elif ! ls /sys/fs/selinux >/dev/null 2>&1 && ! ls /sys/fs >/dev/null 2>&1; then echo "UNMEASURED /sys/fs not listable"; else echo MISSING; fi'''
 safe_pattern = "^PRESENT$"
-fail_pattern = "^MISSING$"
 level = "critical"
 requires_root = false
 description = "Verifies that a policy blob is loaded (non-empty policy file)."
@@ -72,11 +50,8 @@ remediation = "Install the SELinux policy package (e.g., selinux-policy-targeted
 id = "SELINUX_005"
 category = "SELINUX"
 label = "selinuxenabled utility reports enabled (if available)"
-platforms = ["linux", "android"]
-type = "assert_optional"
 command = '''if command -v selinuxenabled >/dev/null 2>&1; then if selinuxenabled >/dev/null 2>&1; then echo ENABLED; elif cat /proc/mounts 2>/dev/null | grep -q selinuxfs; then echo "UNMEASURED selinuxenabled failed but selinuxfs is mounted"; else echo DISABLED; fi; else echo NO_TOOL; fi'''
 safe_pattern = "^(ENABLED|NO_TOOL)$"
-fail_pattern = "^DISABLED$"
 level = "critical"
 requires_root = false
 description = "If selinuxenabled exists, it exits 0 when enabled. If missing, it does not fail."
@@ -86,11 +61,8 @@ remediation = "Install SELinux utilities (policycoreutils) and enable SELinux in
 id = "SELINUX_006"
 category = "SELINUX"
 label = "sestatus reports enabled + enforcing (if available)"
-platforms = ["linux"]
-type = "assert_optional"
 command = '''if command -v sestatus >/dev/null 2>&1; then O=$(sestatus 2>/dev/null); if [ -z "$O" ]; then echo "UNMEASURED sestatus produced no output"; elif printf '%s\n' "$O" | grep -qi 'SELinux status: *enabled' && printf '%s\n' "$O" | grep -qi 'Current mode: *enforcing'; then echo ENFORCING; else echo NOT_ENFORCING; fi; else echo NO_TOOL; fi'''
 safe_pattern = "^(ENFORCING|NO_TOOL)$"
-fail_pattern = "^NOT_ENFORCING$"
 level = "critical"
 requires_root = false
 description = "Uses sestatus when present to confirm enabled+enforcing. If sestatus is missing, it does not fail."
@@ -100,11 +72,8 @@ remediation = "Set SELINUX=enforcing in /etc/selinux/config and run 'setenforce 
 id = "SELINUX_007"
 category = "SELINUX"
 label = "Linux config requests enforcing (if config file exists)"
-platforms = ["linux"]
-type = "assert_optional"
 command = '''sh -c 'if [ -r /etc/selinux/config ]; then v=$(grep -E "^[[:space:]]*SELINUX=" /etc/selinux/config | tail -n 1 | tr -d "\r" ); echo "$v"; else echo NO_FILE; fi''''
 safe_pattern = "^(SELINUX=enforcing|NO_FILE)$"
-fail_pattern = "SELINUX=(permissive|disabled)"
 level = "warning"
 requires_root = false
 description = "If /etc/selinux/config exists, flags permissive/disabled. Missing file does not fail."
@@ -114,11 +83,8 @@ remediation = "Edit /etc/selinux/config and change SELINUX=permissive or SELINUX
 id = "SELINUX_008"
 category = "SELINUX"
 label = "selinuxfs appears mounted"
-platforms = ["android", "linux"]
-type = "assert"
 command = '''{ cat /proc/mounts 2>/dev/null || mount 2>/dev/null; } | awk 'BEGIN{n=0} {n++; if($0 ~ /(^|[^[:alnum:]_])selinuxfs([^[:alnum:]_]|$)/) f=1} END{if(n==0) print "UNMEASURED no mount table readable"; else print (f?"MOUNTED":"NOT_MOUNTED")}''''
 safe_pattern = "^MOUNTED$"
-fail_pattern = "^NOT_MOUNTED$"
 level = "warning"
 requires_root = false
 description = "If SELinux is active, selinuxfs is typically mounted."
@@ -128,8 +94,6 @@ remediation = "Mount selinuxfs with 'mount -t selinuxfs selinuxfs /sys/fs/selinu
 id = "SELINUX_101"
 category = "SELINUX"
 label = "Current shell has an SELinux context (id -Z)"
-platforms = ["android", "linux"]
-type = "evidence"
 command = '''C=$(id -Z 2>/dev/null); if [ -z "$C" ]; then C=$(cat /proc/self/attr/current 2>/dev/null | tr -d "\0"); fi; if [ -n "$C" ]; then echo "shell_context=$C"; elif [ -d /sys/fs/selinux ]; then echo "UNMEASURED shell_context=none selinuxfs is mounted but no context could be read for this shell"; else echo "shell_context=none selinuxfs=absent"; fi'''
 safe_pattern = ".*"
 level = "info"
@@ -141,8 +105,6 @@ remediation = "If no context is shown, ensure SELinux is enabled and the 'id' co
 id = "SELINUX_102"
 category = "SELINUX"
 label = "Process contexts available (ps -eZ)"
-platforms = ["android", "linux"]
-type = "evidence"
 command = '''ps -eZ 2>/dev/null | awk 'NR>1 {t++; if ($1 ~ /^[a-z_]+:[a-z_]+:/) {n++; d[$1]++}} END{if (NR==0) {print "UNMEASURED labelled_processes=0 ps -eZ produced no listing"; exit} if (t+0==0) {print "UNMEASURED labelled_processes=0 ps -eZ listed no processes"; exit} k=0; for (x in d) k++; print "labelled_processes=" n+0 " of " t+0 " distinct_domains=" k}''''
 safe_pattern = ".*"
 level = "info"
@@ -154,8 +116,6 @@ remediation = "If contexts are missing, verify SELinux is enforcing and procps s
 id = "SELINUX_104"
 category = "SELINUX"
 label = "setenforce present (and not blocked)"
-platforms = ["android", "linux"]
-type = "evidence"
 command = '''P=$(command -v setenforce); if [ -n "$P" ]; then echo "setenforce=$P"; else echo "setenforce=absent"; fi'''
 safe_pattern = ".*"
 level = "info"
@@ -167,8 +127,6 @@ remediation = "Install the policycoreutils package to get setenforce and other S
 id = "SELINUX_105"
 category = "SELINUX"
 label = "getsebool available (Linux SELinux booleans)"
-platforms = ["linux"]
-type = "evidence"
 command = '''P=$(command -v getsebool); if [ -z "$P" ]; then echo "getsebool=absent"; else N=$(getsebool -a 2>/dev/null | grep -c " --> "); if [ "$N" -eq 0 ]; then echo "UNMEASURED selinux_booleans=0 getsebool at $P returned no boolean listing"; else echo "selinux_booleans=$N basis=$P"; fi; fi'''
 safe_pattern = ".*"
 level = "info"
@@ -180,8 +138,6 @@ remediation = "Install policycoreutils and selinux-policy-targeted to get getseb
 id = "SELINUX_106"
 category = "SELINUX"
 label = "semodule list available (installed policy modules)"
-platforms = ["linux"]
-type = "evidence"
 command = '''P=$(command -v semodule); if [ -z "$P" ]; then echo "semodule=absent"; else N=$(semodule -l 2>/dev/null | grep -c .); if [ "$N" -eq 0 ]; then echo "UNMEASURED policy_modules=0 semodule at $P returned no module listing"; else echo "policy_modules=$N basis=$P"; fi; fi'''
 safe_pattern = ".*"
 level = "info"
@@ -193,8 +149,6 @@ remediation = "Install policycoreutils-python-utils for semodule. Run 'semodule 
 id = "SELINUX_201"
 category = "SELINUX"
 label = "Android: count SELinux denials in logcat (avc:)"
-platforms = ["android"]
-type = "evidence"
 command = '''if ! logcat -b all -d -t 1 >/dev/null 2>&1; then echo "UNMEASURED avc_logcat=0 logcat did not run"; else logcat -b all -d -t 20000 2>/dev/null | awk -v A="$(getprop ro.logd.auditd)" '/adbd.*service requested/ {next} /avc:[ \t]+(denied|granted)/{a++} /permissive=1/{p++} END{if (NR==0) {print "UNMEASURED avc_logcat=0 logcat returned no lines"; exit} if (a+0==0 && A=="false") {print "UNMEASURED avc_logcat=0 ro.logd.auditd=false so logd never constructs LogAudit and no AVC record reaches the main or events buffer; lines=" NR; exit} print "avc_logcat=" a+0 " permissive_avc=" p+0 " auditd_forwarding=" (A=="" ? "default_true" : A) " lines=" NR}'; fi'''
 safe_pattern = ".*"
 level = "info"
@@ -206,8 +160,6 @@ remediation = "Review AVC denials with 'logcat -b all | grep avc' and update SEL
 id = "SELINUX_202"
 category = "SELINUX"
 label = "Android: count SELinux denials in dmesg (avc:)"
-platforms = ["android"]
-type = "evidence"
 command = '''dmesg 2>&1 | awk '/Permission denied|Operation not permitted|klogctl/ {e=$0} /avc:[ \t]+(denied|granted)/{a++} /permissive=1/{p++} END{if (e!="") {print "UNMEASURED avc_dmesg=0 kernel log is not readable: " e; exit} if (NR==0) {print "UNMEASURED avc_dmesg=0 dmesg returned no lines"; exit} print "avc_dmesg=" a+0 " permissive_avc=" p+0 " lines=" NR}''''
 safe_pattern = ".*"
 level = "info"
@@ -219,8 +171,6 @@ remediation = "Review AVC denials with 'dmesg | grep avc' and update SELinux pol
 id = "SELINUX_203"
 category = "SELINUX"
 label = "Android: previous-boot denials via pstore console-ramoops (if present)"
-platforms = ["android"]
-type = "evidence"
 command = '''O=$(ls /sys/fs/pstore/ 2>&1); case "$O" in *"Permission denied"*) echo "UNMEASURED avc_pstore=0 /sys/fs/pstore is not readable";; *"No such file"*|*"not found"*) echo "avc_pstore=0 pstore=absent";; *) if ls /sys/fs/pstore/console-ramoops* >/dev/null 2>&1; then cat /sys/fs/pstore/console-ramoops* 2>/dev/null | awk '/avc:[ \t]+(denied|granted)/{a++} /permissive=1/{p++} END{if (NR==0) {print "UNMEASURED avc_pstore=0 console-ramoops is present but produced no lines"; exit} print "avc_pstore=" a+0 " permissive_avc=" p+0 " lines=" NR}'; else echo "avc_pstore=0 pstore=present console-ramoops=absent"; fi;; esac'''
 safe_pattern = ".*"
 level = "info"
@@ -232,8 +182,6 @@ remediation = "Investigate prior-boot AVC denials in /sys/fs/pstore/console-ramo
 id = "SELINUX_204"
 category = "SELINUX"
 label = "Android: live kernel log denials via /proc/kmsg (short sample)"
-platforms = ["android"]
-type = "evidence"
 command = '''if [ -r /proc/kmsg ]; then timeout 2 cat /proc/kmsg 2>/dev/null | awk '/avc:[ \t]+(denied|granted)/{a++} /permissive=1/{p++} END{if (NR==0) {print "UNMEASURED avc_kmsg=0 a 2s sample of the live stream returned no lines, which says nothing about denials before the sample"; exit} print "avc_kmsg=" a+0 " permissive_avc=" p+0 " lines=" NR " window=2s"}'; else E=$(timeout 2 cat /proc/kmsg 2>&1 >/dev/null); case "$E" in *"Permission denied"*|*"Operation not permitted"*) echo "UNMEASURED avc_kmsg=0 /proc/kmsg is not readable: $E";; *"No such file"*) echo "avc_kmsg=0 kmsg=absent";; *) echo "UNMEASURED avc_kmsg=0 /proc/kmsg could not be sampled: $E";; esac; fi'''
 safe_pattern = ".*"
 level = "info"
@@ -245,8 +193,6 @@ remediation = "Use audit2allow to analyze /proc/kmsg AVC denials and generate po
 id = "SELINUX_301"
 category = "SELINUX"
 label = "Linux: kernel log AVC count via journalctl (if available)"
-platforms = ["linux"]
-type = "evidence"
 command = '''P=$(command -v journalctl); if [ -z "$P" ]; then echo "journalctl=absent"; else journalctl -k --no-pager 2>&1 | awk '/No journal files|Permission denied|Failed to/ {e=$0} /avc:[ \t]+(denied|granted)/{a++} /permissive=1/{p++} END{if (e!="") {print "UNMEASURED avc_journalctl=0 journalctl could not read the kernel log: " e; exit} if (NR==0) {print "UNMEASURED avc_journalctl=0 journalctl returned no lines"; exit} print "avc_journalctl=" a+0 " permissive_avc=" p+0 " lines=" NR}'; fi'''
 safe_pattern = ".*"
 level = "info"
@@ -258,8 +204,6 @@ remediation = "Run 'journalctl -k | grep avc' to review denials. Use audit2allow
 id = "SELINUX_302"
 category = "SELINUX"
 label = "Linux: audit.log AVC count (if audit log exists)"
-platforms = ["linux"]
-type = "evidence"
 command = '''F=/var/log/audit/audit.log; if [ -r "$F" ]; then awk '/avc:[ \t]+(denied|granted)/{a++} /permissive=1/{p++} END{print "avc_auditlog=" a+0 " permissive_avc=" p+0 " lines=" NR}' "$F"; elif [ -e "$F" ]; then echo "UNMEASURED avc_auditlog=0 $F exists but is not readable"; elif [ -d /var/log/audit ]; then echo "UNMEASURED avc_auditlog=0 /var/log/audit exists but audit.log could not be reached inside it"; else echo "avc_auditlog=0 audit_log=absent"; fi'''
 safe_pattern = ".*"
 level = "info"
@@ -271,8 +215,6 @@ remediation = "Review /var/log/audit/audit.log for AVC entries. Use audit2allow 
 id = "SELINUX_303"
 category = "SELINUX"
 label = "Linux: ausearch recent AVC events (if ausearch exists)"
-platforms = ["linux"]
-type = "evidence"
 command = '''P=$(command -v ausearch); if [ -z "$P" ]; then echo "ausearch=absent"; else ausearch -m avc -ts recent 2>&1 | awk '/no matches/ {m=1} /Permission denied|insufficient|Error/ {e=$0} /avc:[ \t]+(denied|granted)/{a++} /permissive=1/{p++} END{if (m) {print "avc_ausearch=0 ausearch=no matches in the recent window"; exit} if (e!="") {print "UNMEASURED avc_ausearch=0 ausearch failed: " e; exit} if (NR==0) {print "UNMEASURED avc_ausearch=0 ausearch returned no lines"; exit} print "avc_ausearch=" a+0 " permissive_avc=" p+0 " lines=" NR}'; fi'''
 safe_pattern = ".*"
 level = "info"
@@ -284,8 +226,6 @@ remediation = "Install audit and policycoreutils-python-utils. Use 'ausearch -m 
 id = "SELINUX_304"
 category = "SELINUX"
 label = "Linux: auditd service active (systemd systems)"
-platforms = ["linux"]
-type = "evidence"
 command = '''P=$(command -v systemctl); if [ -z "$P" ]; then echo "systemctl=absent"; else S=$(systemctl is-active auditd 2>/dev/null); if [ -z "$S" ]; then echo "UNMEASURED auditd_state=unknown systemctl is-active returned nothing for auditd"; else echo "auditd_state=$S"; fi; fi'''
 safe_pattern = ".*"
 level = "info"
@@ -297,8 +237,6 @@ remediation = "Enable auditd with 'systemctl enable --now auditd'. Install the a
 id = "SELINUX_009"
 category = "SELINUX"
 label = "Bootloader SELinux Override Not Permissive"
-platforms = ["android"]
-type = "assert"
 command = '''sh -c 'v=$(getprop ro.boot.selinux 2>/dev/null); if [ -z "$v" ] || [ "$v" = "enforcing" ]; then echo OK; else echo "OVERRIDE=$v"; fi''''
 safe_pattern = "^OK$"
 level = "critical"
@@ -310,8 +248,6 @@ remediation = "Reflash the bootloader or update boot config to remove the permis
 id = "SELINUX_010"
 category = "SELINUX"
 label = "SELinux Enforce File Not World-Writable"
-platforms = ["android", "linux"]
-type = "assert"
 command = '''sh -c 'if [ -e /sys/fs/selinux/enforce ]; then perms=$(ls -la /sys/fs/selinux/enforce 2>/dev/null | awk "{print \$1}"); echo "$perms" | grep -qE '^.{8}[^-]' && echo WRITABLE || echo OK; else echo NO_FILE; fi''''
 safe_pattern = "^(OK|NO_FILE)$"
 level = "critical"
@@ -323,8 +259,6 @@ remediation = "Run 'chmod 644 /sys/fs/selinux/enforce' to restrict write access.
 id = "SELINUX_011"
 category = "SELINUX"
 label = "No Individual Permissive Domains"
-platforms = ["android", "linux"]
-type = "assert"
 command = '''if command -v semanage >/dev/null 2>&1; then N=$(semanage permissive -l 2>/dev/null | grep -cE "^[a-z][a-z0-9_]*_t[[:space:]]*$"); echo "permissive_domains=$N basis=semanage"; elif command -v seinfo >/dev/null 2>&1; then N=$(seinfo --permissive 2>/dev/null | grep -cE "^[[:space:]]+[a-z]"); echo "permissive_domains=$N basis=seinfo"; else echo "UNMEASURED permissive_domains=0 neither semanage nor seinfo is present, so the permissive domains in the loaded policy cannot be enumerated from an unprivileged shell"; fi'''
 safe_pattern = '^permissive_domains=0\b'
 level = "warning"

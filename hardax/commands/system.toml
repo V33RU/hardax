@@ -1,5 +1,4 @@
 # system - 108 checks
-# Values are byte-identical to the JSON bundle this replaced.
 # Multi-line literal strings ('''...''') hold shell and regex verbatim:
 # no escaping, and what you read is what runs on the device.
 
@@ -826,7 +825,6 @@ safe_pattern = "."
 level = "verify"
 description = "Reports the kernel release string, whether it is a Generic Kernel Image build (GKI releases carry an -androidNN- suffix and receive Android security patches directly from Google rather than waiting on an SoC vendor backport), and the state of the kernel.modules_disabled sysctl. When modules_disabled is 1 the kernel refuses all further module loads for the rest of the boot, which closes the most direct path from a root shell to persistent kernel-level code. Reported for review rather than as a failure because most Android devices legitimately leave the sysctl at 0 to support late-loading vendor modules, and a NON_GKI kernel is normal on older or heavily customised platforms."
 remediation = "Prefer GKI-based kernels so security patches arrive on the Android bulletin cadence instead of the SoC vendor cadence. On locked-down appliance builds where every module is loaded during early boot, set kernel.modules_disabled to 1 once boot completes to block later module loads."
-requires_manual_review = true
 
 [[checks]]
 id = "SYS-BPF-001"
@@ -888,7 +886,6 @@ command = '''V=$(cat /proc/sys/kernel/sysrq 2>/dev/null); [ -z "$V" ] && echo SY
 safe_pattern = "."
 level = "verify"
 empty_is_safe = false
-requires_manual_review = true
 description = "kernel.sysrq is a bitmask controlling the magic SysRq key, which can dump kernel memory and register state, kill processes, remount filesystems and reboot the device from a physical key combination or by writing to /proc/sysrq-trigger. 0 disables it entirely and is the hardened setting for an appliance. Reported for review rather than as a failure because production Android builds and desktop Linux ship very different defaults (0 versus 176), so a fixed pass value would produce a finding on one platform or the other regardless of the real posture."
 remediation = "On a kiosk, POS or appliance build with any physical access exposure, set kernel.sysrq to 0. Where debugging access is genuinely needed, restrict the bitmask to the specific functions required rather than leaving it fully enabled."
 
@@ -900,7 +897,6 @@ command = '''V=$(cat /proc/sys/kernel/panic_on_oops 2>/dev/null); [ -z "$V" ] &&
 safe_pattern = "."
 level = "verify"
 empty_is_safe = false
-requires_manual_review = true
 description = "kernel.panic_on_oops makes the kernel panic rather than continue after an oops. Continuing after an oops leaves the kernel in an undefined state that an exploit can work with, so 1 is the hardened setting and is what Android sets on many production builds. Reported for review because the value legitimately differs between production and engineering builds and between platforms, so failing on a fixed value would misreport one of them."
 remediation = "Set kernel.panic_on_oops to 1 on production builds so a kernel fault halts the device instead of leaving it running in an inconsistent state."
 
@@ -950,7 +946,6 @@ command = '''mount 2>/dev/null | grep -m1 ' /proc ' | sed 's/.*(\(.*\))/\1/''''
 safe_pattern = "."
 level = "verify"
 empty_is_safe = false
-requires_manual_review = true
 description = "Reports the mount options on /proc, in particular whether hidepid is set. Without hidepid any process can enumerate every other process, read its command line and environment, and observe its memory maps, which is a reconnaissance primitive for local privilege escalation. Android relies on SELinux and per-app UIDs rather than hidepid, so its absence is the platform norm and not by itself a finding, which is why this is reported for review rather than failed."
 remediation = "On a hardened appliance build, mount /proc with hidepid=2 and a suitable gid so processes cannot enumerate one another. On stock Android, verify SELinux is enforcing instead, since that is the control the platform actually relies on."
 

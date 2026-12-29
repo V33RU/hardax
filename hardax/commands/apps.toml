@@ -1,5 +1,4 @@
 # apps - 59 checks
-# Values are byte-identical to the JSON bundle this replaced.
 # Multi-line literal strings ('''...''') hold shell and regex verbatim:
 # no escaping, and what you read is what runs on the device.
 
@@ -485,7 +484,6 @@ command = '''pm list packages -U 2>/dev/null | grep -E 'uid:1000$|uid:1000 ' | s
 safe_pattern = "."
 level = "verify"
 empty_is_safe = true
-requires_manual_review = true
 description = "Lists packages sharing the system UID (1000). A package running as system holds the privileges of the platform itself and must be signed with the platform key, so the set should be small and consist only of core OEM system components. Each additional package running as system is a full-privilege attack surface: a vulnerability in any of them is a system compromise, with no sandbox boundary to cross. Reported for review because the legitimate set is entirely OEM-specific."
 remediation = "Review each package against the OEM's documented system components. Any third-party or unexpected package running as system UID should be treated as a critical finding and investigated for how it obtained platform signing."
 
@@ -558,7 +556,6 @@ command = '''dumpsys package 2>/dev/null | awk 'NR<=5 && /Can.t find service|Fai
 safe_pattern = "."
 level = "verify"
 empty_is_safe = false
-requires_manual_review = true
 description = "Counts components declared exported and how many permission declarations appear alongside them. An exported activity, service, receiver or provider is an IPC entry point any other app can reach, and one without a permission guard is reachable by any installed app with no user consent. This is the entry point for the intent redirection, deep link hijacking and confused deputy classes. Reported as a count for review rather than a pass or fail because every app legitimately exports its launcher activity and the ratio is meaningless without knowing which packages are involved. Use 'dumpsys package <pkg>' to drill into any package of concern."
 remediation = "For every third-party or in-house package, review its exported components and add a signature-level permission or set exported=false where cross-app access is not required. Pay particular attention to exported providers with grantUriPermissions."
 
@@ -570,7 +567,6 @@ command = '''D=$(dumpsys package 2>/dev/null | grep -B8 -i 'SECRET_CODE' | grep 
 safe_pattern = "."
 level = "verify"
 empty_is_safe = true
-requires_manual_review = true
 description = "Lists components registered for the android.provider.Telephony.SECRET_CODE broadcast, which is how dialer codes of the form *#*#nnnn#*#* reach an application. OEMs use these to open service menus, field test modes, radio diagnostics, factory test suites and hidden logging controls. Anyone who can reach the dialer, including someone with brief physical access to a locked-down kiosk or POS terminal that still exposes a dialer, can trigger them, and the receiving component often runs with system privilege. Reported for review because the legitimate set is entirely OEM-specific."
 remediation = "Enumerate each receiver and determine what its code exposes. Remove or disable factory test, field test and diagnostic receivers on production and kiosk builds, and confirm none can be reached without authentication."
 

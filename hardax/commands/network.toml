@@ -1,5 +1,4 @@
 # network - 79 checks
-# Values are byte-identical to the JSON bundle this replaced.
 # Multi-line literal strings ('''...''') hold shell and regex verbatim:
 # no escaping, and what you read is what runs on the device.
 
@@ -213,22 +212,22 @@ empty_is_safe = false
 [[checks]]
 category = "NETWORK"
 label = "Telnet Service (Insecure)"
-command = '''L=$(netstat -tlnp 2>/dev/null); if [ -n "$L" ]; then printf '%s\n' "$L" | grep -E ':23([^0-9]|$)'; exit 0; fi; S=$(ss -tlnp 2>/dev/null); if [ -n "$S" ]; then printf '%s\n' "$S" | grep -E ':23([^0-9]|$)'; exit 0; fi; echo "UNMEASURED neither netstat nor ss returned a socket listing"'''
-safe_pattern = "^$"
+command = '''T=$(netstat -an 2>/dev/null); if [ -n "$T" ]; then printf '%s\n' "$T" | awk '/^tcp/ && $6=="LISTEN" { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (p==0) next; if (p==23) { if (!seen[addr]) { seen[addr]=1; c++; if (c<=8) l=l addr "," } } } END { if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } sub(/,$/,"",l); print "telnet_listen=" c+0 (c+0 ? " [" l "]" : "") }'; exit 0; fi; S=$(ss -tln 2>/dev/null); if [ -n "$S" ]; then printf '%s\n' "$S" | awk '$4 ~ /:[0-9]+$/ { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (p==0) next; if (p==23) { if (!seen[addr]) { seen[addr]=1; c++; if (c<=8) l=l addr "," } } } END { if (NR==0) { print "UNMEASURED ss produced no socket table"; exit } sub(/,$/,"",l); print "telnet_listen=" c+0 (c+0 ? " [" l "]" : "") }'; exit 0; fi; echo "UNMEASURED neither netstat nor ss returned a socket table"'''
+safe_pattern = '''^telnet_listen=0$'''
 level = "critical"
 description = "Telnet transmits credentials in plaintext - CRITICAL RISK"
 remediation = "Disable telnet immediately: stop the telnetd service and remove the binary. Replace with SSH."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
 label = "FTP Service (Insecure)"
-command = '''L=$(netstat -tlnp 2>/dev/null); if [ -n "$L" ]; then printf '%s\n' "$L" | grep -E ':21([^0-9]|$)'; exit 0; fi; S=$(ss -tlnp 2>/dev/null); if [ -n "$S" ]; then printf '%s\n' "$S" | grep -E ':21([^0-9]|$)'; exit 0; fi; echo "UNMEASURED neither netstat nor ss returned a socket listing"'''
-safe_pattern = "^$"
+command = '''T=$(netstat -an 2>/dev/null); if [ -n "$T" ]; then printf '%s\n' "$T" | awk '/^tcp/ && $6=="LISTEN" { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (p==0) next; if (p==21) { if (!seen[addr]) { seen[addr]=1; c++; if (c<=8) l=l addr "," } } } END { if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } sub(/,$/,"",l); print "ftp_listen=" c+0 (c+0 ? " [" l "]" : "") }'; exit 0; fi; S=$(ss -tln 2>/dev/null); if [ -n "$S" ]; then printf '%s\n' "$S" | awk '$4 ~ /:[0-9]+$/ { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (p==0) next; if (p==21) { if (!seen[addr]) { seen[addr]=1; c++; if (c<=8) l=l addr "," } } } END { if (NR==0) { print "UNMEASURED ss produced no socket table"; exit } sub(/,$/,"",l); print "ftp_listen=" c+0 (c+0 ? " [" l "]" : "") }'; exit 0; fi; echo "UNMEASURED neither netstat nor ss returned a socket table"'''
+safe_pattern = '''^ftp_listen=0$'''
 level = "critical"
 description = "FTP transmits credentials in plaintext - CRITICAL RISK"
 remediation = "Disable FTP immediately: stop the ftpd service and remove the binary. Replace with SFTP or SCP."
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
@@ -243,12 +242,12 @@ empty_is_safe = false
 [[checks]]
 category = "NETWORK"
 label = "ADB Network Port (5555)"
-command = '''L=$(netstat -tlnp 2>/dev/null); if [ -n "$L" ]; then printf '%s\n' "$L" | grep -E ':5555([^0-9]|$)'; exit 0; fi; S=$(ss -tlnp 2>/dev/null); if [ -n "$S" ]; then printf '%s\n' "$S" | grep -E ':5555([^0-9]|$)'; exit 0; fi; echo "UNMEASURED neither netstat nor ss returned a socket listing"'''
-safe_pattern = "^$"
+command = '''T=$(netstat -an 2>/dev/null); if [ -n "$T" ]; then printf '%s\n' "$T" | awk '/^tcp/ && $6=="LISTEN" { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (p==0) next; if (p==5555) { if (!seen[addr]) { seen[addr]=1; c++; if (c<=8) l=l addr "," } } } END { if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } sub(/,$/,"",l); print "adb_tcp_listen=" c+0 (c+0 ? " [" l "]" : "") }'; exit 0; fi; S=$(ss -tln 2>/dev/null); if [ -n "$S" ]; then printf '%s\n' "$S" | awk '$4 ~ /:[0-9]+$/ { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (p==0) next; if (p==5555) { if (!seen[addr]) { seen[addr]=1; c++; if (c<=8) l=l addr "," } } } END { if (NR==0) { print "UNMEASURED ss produced no socket table"; exit } sub(/,$/,"",l); print "adb_tcp_listen=" c+0 (c+0 ? " [" l "]" : "") }'; exit 0; fi; echo "UNMEASURED neither netstat nor ss returned a socket table"'''
+safe_pattern = '''^adb_tcp_listen=0$'''
 level = "critical"
 description = "ADB over network - allows remote shell access!"
 remediation = "Disable ADB over network immediately: adb tcpip -1 or setprop service.adb.tcp.port -1 && stop adbd && start adbd"
-empty_is_safe = true
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
@@ -369,11 +368,12 @@ empty_is_safe = false
 [[checks]]
 category = "NETWORK"
 label = "Critical TCP Ports Exposed (IPv4)"
-command = '''L=$(netstat -lntp 2>/dev/null); if [ -n "$L" ]; then printf '%s\n' "$L" | grep '^tcp ' | grep -E ':(21|23|25|445|3306|5432|5555|5900|5901|3389|4444|41795)[^0-9]' | grep -v '127\.'; exit 0; fi; S=$(ss -lntp 2>/dev/null); if [ -n "$S" ]; then printf '%s\n' "$S" | grep -E ':(21|23|25|445|3306|5432|5555|5900|5901|3389|4444|41795)[^0-9]' | grep -v '127\.'; exit 0; fi; echo "UNMEASURED neither netstat nor ss returned a socket listing"'''
-safe_pattern = '''^\s*$'''
+command = '''T=$(netstat -an 2>/dev/null); if [ -n "$T" ]; then printf '%s\n' "$T" | awk '/^tcp / && $6=="LISTEN" { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (p==0 || host ~ /^127\./) next; if (p==21||p==23||p==25||p==445||p==3306||p==5432||p==5555||p==5900||p==5901||p==3389||p==4444||p==41795) { if (!seen[p]) { seen[p]=1; c++; if (c<=12) l=l p "," } } } END { if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } sub(/,$/,"",l); print "tcp4_critical=" c+0 (c+0 ? " [" l "]" : "") }'; exit 0; fi; S=$(ss -lnt 2>/dev/null); if [ -n "$S" ]; then printf '%s\n' "$S" | awk '$4 ~ /:[0-9]+$/ { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (host ~ /\[/) next; if (p==0 || host ~ /^127\./) next; if (p==21||p==23||p==25||p==445||p==3306||p==5432||p==5555||p==5900||p==5901||p==3389||p==4444||p==41795) { if (!seen[p]) { seen[p]=1; c++; if (c<=12) l=l p "," } } } END { if (NR==0) { print "UNMEASURED ss produced no socket table"; exit } sub(/,$/,"",l); print "tcp4_critical=" c+0 (c+0 ? " [" l "]" : "") }'; exit 0; fi; echo "UNMEASURED neither netstat nor ss returned a socket table"'''
+safe_pattern = '''^tcp4_critical=0$'''
 level = "critical"
 description = "CRITICAL: 21(FTP), 23(Telnet), 5555(ADB), 3306(MySQL), 3389(RDP), 5900(VNC) exposed! 🟢 SAFE=empty. 🔴 UNSAFE=any output. IMMEDIATE ACTION REQUIRED!"
 remediation = "Immediately stop FTP, Telnet, ADB, and VNC services. Block these ports: iptables -A INPUT -p tcp -m multiport --dports 21,23,5555,5900 -j DROP"
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
@@ -398,20 +398,22 @@ empty_is_safe = false
 [[checks]]
 category = "NETWORK"
 label = "Potentially Vulnerable UDP Ports (IPv4)"
-command = '''L=$(netstat -lnup 2>/dev/null); if [ -n "$L" ]; then printf '%s\n' "$L" | grep '^udp ' | grep -E ':(69|1900|500|4500|520)[^0-9]' | grep -v '127\.'; exit 0; fi; S=$(ss -lnup 2>/dev/null); if [ -n "$S" ]; then printf '%s\n' "$S" | grep -E ':(69|1900|500|4500|520)[^0-9]' | grep -v '127\.'; exit 0; fi; echo "UNMEASURED neither netstat nor ss returned a socket listing"'''
-safe_pattern = "^$"
+command = '''T=$(netstat -an 2>/dev/null); if [ -n "$T" ]; then printf '%s\n' "$T" | awk '/^udp / { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (p==0 || host ~ /^127\./) next; if (p==69||p==500||p==520||p==1900||p==4500) { if (!seen[p]) { seen[p]=1; c++; if (c<=12) l=l p "," } } } END { if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } sub(/,$/,"",l); print "udp4_vulnerable=" c+0 (c+0 ? " [" l "]" : "") }'; exit 0; fi; S=$(ss -lnu 2>/dev/null); if [ -n "$S" ]; then printf '%s\n' "$S" | awk '$4 ~ /:[0-9]+$/ { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (host ~ /\[/) next; if (p==0 || host ~ /^127\./) next; if (p==69||p==500||p==520||p==1900||p==4500) { if (!seen[p]) { seen[p]=1; c++; if (c<=12) l=l p "," } } } END { if (NR==0) { print "UNMEASURED ss produced no socket table"; exit } sub(/,$/,"",l); print "udp4_vulnerable=" c+0 (c+0 ? " [" l "]" : "") }'; exit 0; fi; echo "UNMEASURED neither netstat nor ss returned a socket table"'''
+safe_pattern = '''^udp4_vulnerable=0$'''
 level = "critical"
 description = "CRITICAL: 69(TFTP), 1900(SSDP), 500(IPsec) exposed! 🟢 SAFE=empty. 🔴 UNSAFE=any output. Risk: No auth, DDoS amplification!"
 remediation = "Stop TFTP and SSDP services immediately. Block ports: iptables -A INPUT -p udp -m multiport --dports 69,1900,520 -j DROP"
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
 label = "Expanded Critical TCP Ports (excluding SSH) Listening or External (IPv6)"
-command = '''L=$(netstat -lntp 2>/dev/null); if [ -n "$L" ]; then printf '%s\n' "$L" | grep '^tcp6' | grep -E ':(21|23|25|445|3306|5432|5555|5900|5901|3389|4444|41795)[^0-9]' | grep -v '::1'; exit 0; fi; S=$(ss -lntp 2>/dev/null); if [ -n "$S" ]; then printf '%s\n' "$S" | grep -E 'tcp6|\[::\]' | grep -E ':(21|23|5555)[^0-9]' | grep -v '::1'; exit 0; fi; echo "UNMEASURED neither netstat nor ss returned a socket listing"'''
-safe_pattern = '''^\s*$'''
+command = '''T=$(netstat -an 2>/dev/null); if [ -n "$T" ]; then printf '%s\n' "$T" | awk '/^tcp6/ && $6=="LISTEN" { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (p==0 || host ~ /^\[?::1\]?$/) next; if (p==21||p==23||p==25||p==445||p==3306||p==5432||p==5555||p==5900||p==5901||p==3389||p==4444||p==41795) { if (!seen[p]) { seen[p]=1; c++; if (c<=12) l=l p "," } } } END { if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } sub(/,$/,"",l); print "tcp6_critical=" c+0 (c+0 ? " [" l "]" : "") }'; exit 0; fi; S=$(ss -lnt 2>/dev/null); if [ -n "$S" ]; then printf '%s\n' "$S" | awk '$4 ~ /:[0-9]+$/ { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (host !~ /\[/) next; if (p==0 || host ~ /^\[?::1\]?$/) next; if (p==21||p==23||p==25||p==445||p==3306||p==5432||p==5555||p==5900||p==5901||p==3389||p==4444||p==41795) { if (!seen[p]) { seen[p]=1; c++; if (c<=12) l=l p "," } } } END { if (NR==0) { print "UNMEASURED ss produced no socket table"; exit } sub(/,$/,"",l); print "tcp6_critical=" c+0 (c+0 ? " [" l "]" : "") }'; exit 0; fi; echo "UNMEASURED neither netstat nor ss returned a socket table"'''
+safe_pattern = '''^tcp6_critical=0$'''
 level = "critical"
 description = "CRITICAL: Dangerous ports on IPv6! 🟢 SAFE=empty. 🔴 UNSAFE=any output. Risk: Full device control via IPv6!"
 remediation = "Stop dangerous services on IPv6. Apply ip6tables rules: ip6tables -A INPUT -p tcp -m multiport --dports 21,23,5555,5900 -j DROP"
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
@@ -436,11 +438,12 @@ empty_is_safe = false
 [[checks]]
 category = "NETWORK"
 label = "Potentially Vulnerable UDP Ports (IPv6)"
-command = '''L=$(netstat -lnup 2>/dev/null); if [ -n "$L" ]; then printf '%s\n' "$L" | grep '^udp6' | grep -E ':(69|1900|500|4500|520)[^0-9]' | grep -v '::1'; exit 0; fi; S=$(ss -lnup 2>/dev/null); if [ -n "$S" ]; then printf '%s\n' "$S" | grep 'udp6' | grep -E ':(69|1900|500|4500|520)[^0-9]' | grep -v '::1'; exit 0; fi; echo "UNMEASURED neither netstat nor ss returned a socket listing"'''
-safe_pattern = "^$"
+command = '''T=$(netstat -an 2>/dev/null); if [ -n "$T" ]; then printf '%s\n' "$T" | awk '/^udp6/ { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (p==0 || host ~ /^\[?::1\]?$/) next; if (p==69||p==500||p==520||p==1900||p==4500) { if (!seen[p]) { seen[p]=1; c++; if (c<=12) l=l p "," } } } END { if (NR==0) { print "UNMEASURED netstat produced no socket table"; exit } sub(/,$/,"",l); print "udp6_vulnerable=" c+0 (c+0 ? " [" l "]" : "") }'; exit 0; fi; S=$(ss -lnu 2>/dev/null); if [ -n "$S" ]; then printf '%s\n' "$S" | awk '$4 ~ /:[0-9]+$/ { addr=$4; n=split(addr,a,":"); p=a[n]+0; host=substr(addr,1,length(addr)-length(a[n])-1); if (host !~ /\[/) next; if (p==0 || host ~ /^\[?::1\]?$/) next; if (p==69||p==500||p==520||p==1900||p==4500) { if (!seen[p]) { seen[p]=1; c++; if (c<=12) l=l p "," } } } END { if (NR==0) { print "UNMEASURED ss produced no socket table"; exit } sub(/,$/,"",l); print "udp6_vulnerable=" c+0 (c+0 ? " [" l "]" : "") }'; exit 0; fi; echo "UNMEASURED neither netstat nor ss returned a socket table"'''
+safe_pattern = '''^udp6_vulnerable=0$'''
 level = "critical"
 description = "CRITICAL: TFTP/SSDP on IPv6! 🟢 SAFE=empty. 🔴 UNSAFE=any output. Risk: No-auth file transfer, DDoS!"
 remediation = "Stop TFTP/SSDP on IPv6 immediately. Block: ip6tables -A INPUT -p udp -m multiport --dports 69,1900 -j DROP"
+empty_is_safe = false
 
 [[checks]]
 category = "NETWORK"
@@ -612,7 +615,6 @@ safe_pattern = "."
 level = "verify"
 description = "Android 16 introduced platform support for Certificate Transparency (CT) verification: TLS certificates can be checked against public append-only CT logs, defeating mis-issued or covertly issued certificates that chain to a trusted CA. Enforcement is controlled by device_config flags in the network_security namespace (delivered via Google Play services) plus per-app opt-in through networkSecurityConfig. This dumps any certificate_transparency flags currently set, for manual review: flag names and defaults are server-controlled and change across rollout waves, so no fixed safe value exists. NO_CT_FLAGS means no CT flag is currently set on this device (enforcement follows the platform default). Pre-A16 builds report PRE_A16_SDK_<n>."
 remediation = "No direct device-side fix. For in-house apps, opt in to CT enforcement via networkSecurityConfig (certificateTransparency enabled) so mis-issued certificates are rejected even before platform-wide enforcement reaches this device."
-requires_manual_review = true
 binder_optional = true
 
 [[checks]]
@@ -685,7 +687,6 @@ command = '''V=$(cat /proc/sys/net/ipv4/conf/all/rp_filter 2>/dev/null); [ -z "$
 safe_pattern = "."
 level = "verify"
 empty_is_safe = false
-requires_manual_review = true
 description = "net.ipv4.conf.all.rp_filter drops packets whose source address would not route back out the interface they arrived on, which blocks basic address spoofing. 1 is strict mode, 2 is loose mode, 0 is off. Reported for review rather than as a failure because Android uses per-network policy routing for its multiple simultaneous interfaces, where strict mode legitimately breaks traffic, so 2 or 0 can be correct on a phone while 1 is correct on a single-homed appliance."
 remediation = "On a single-homed device such as a kiosk or POS terminal on fixed ethernet, set rp_filter to 1. On a multi-homed device leave it at 2 and enforce anti-spoofing upstream instead."
 
@@ -697,7 +698,6 @@ command = '''V=$(cat /proc/sys/net/ipv4/conf/all/send_redirects 2>/dev/null); [ 
 safe_pattern = "."
 level = "verify"
 empty_is_safe = false
-requires_manual_review = true
 description = "net.ipv4.conf.all.send_redirects controls whether the device emits ICMP redirects. Only a router should do so, and on a host it leaks topology to anyone on the segment. Reported for review rather than as a failure because 1 is the kernel default on most builds, so failing on it would raise a finding on essentially every device rather than on a real misconfiguration. It becomes actionable on a device that is not forwarding traffic, and on one that is acting as a hotspot or tether the answer differs."
 remediation = "Set net.ipv4.conf.all.send_redirects to 0 on any device that is not deliberately routing traffic. Leave it alone on a device operating as a hotspot or router."
 
@@ -709,7 +709,6 @@ command = '''V=$(cat /proc/sys/net/ipv6/conf/all/accept_ra 2>/dev/null); [ -z "$
 safe_pattern = "."
 level = "verify"
 empty_is_safe = false
-requires_manual_review = true
 description = "net.ipv6.conf.all.accept_ra controls whether the device configures its IPv6 address, default route and DNS from router advertisements. A rogue RA from any host on the segment can install itself as the default gateway, which is a full man-in-the-middle with no authentication step anywhere in the protocol. Reported for review rather than as a failure because RA is how IPv6 addressing works on mobile and Wi-Fi, so 1 is required for normal operation on a phone, while a fixed-network appliance with static addressing should set 0. The correct value is a property of the deployment, not of the device."
 remediation = "On a POS terminal, kiosk or IoT device on a fixed network, use static IPv6 configuration and set accept_ra to 0. Where RA is required, enable RA Guard on the switching infrastructure so a rogue advertisement cannot reach the device."
 
@@ -721,7 +720,6 @@ command = '''V=$(cat /proc/sys/net/ipv6/conf/all/accept_redirects 2>/dev/null); 
 safe_pattern = "."
 level = "verify"
 empty_is_safe = false
-requires_manual_review = true
 description = "net.ipv6.conf.all.accept_redirects is the IPv6 counterpart of the IPv4 redirect check and carries the same man-in-the-middle risk. Reported for review rather than as a failure because 1 is the kernel default and is tied to accept_ra being enabled, so a device operating IPv6 normally will report 1 and failing on that would produce a finding on nearly every device."
 remediation = "Set net.ipv6.conf.all.accept_redirects to 0 wherever accept_ra is also disabled, that is on a statically addressed appliance."
 

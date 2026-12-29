@@ -1,5 +1,4 @@
 # kernel_drivers - 16 checks
-# Values are byte-identical to the JSON bundle this replaced.
 # Multi-line literal strings ('''...''') hold shell and regex verbatim:
 # no escaping, and what you read is what runs on the device.
 
@@ -22,7 +21,6 @@ command = '''N=$(ls -d /dev/adsprpc-smd /dev/cdsprpc-smd /dev/fastrpc-adsp /dev/
 safe_pattern = "."
 level = "verify"
 empty_is_safe = false
-requires_manual_review = true
 description = "Reports whether the Qualcomm FastRPC remote-procedure nodes to the ADSP and CDSP are present and how they are permissioned. CVE-2024-43047 is a use-after-free in this driver that appeared on the CISA Known Exploited Vulnerabilities list, and it was reachable because the node is accessible to applications by design on Qualcomm hardware. The existing CVE-033 check evaluates only the security patch date; this reports the attack surface itself, so an auditor can see whether the driver is actually reachable on the device in front of them rather than inferring it from a date. Presence is normal on Qualcomm SoCs and is not a finding on its own."
 remediation = "Confirm the security patch level covers CVE-2024-43047 (see CVE-033) and that SELinux confines the fastrpc nodes to the domains that legitimately use the DSP. On a device with no DSP workload, remove app access to the node entirely."
 
@@ -56,7 +54,6 @@ command = '''N=$(ls -d /dev/binder /dev/hwbinder /dev/vndbinder /dev/binderfs/* 
 safe_pattern = "."
 level = "verify"
 empty_is_safe = false
-requires_manual_review = true
 description = "Reports the permissions of the binder, hwbinder and vndbinder nodes. Binder is the transport for essentially every privileged operation on Android, and the driver itself has produced several exploited use-after-free vulnerabilities including CVE-2019-2215 and CVE-2023-20938. The nodes are world-accessible by design because every app needs binder, so the permissions are expected to be broad; this check records them so an auditor can confirm they match the platform default rather than having been widened, and so a device using binderfs is visible."
 remediation = "Nothing to change under normal conditions. Confirm the permissions match the stock image for this build, and that the kernel carries the binder CVE fixes tracked in the CVE_INDICATORS category."
 

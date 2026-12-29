@@ -199,3 +199,36 @@ def test_key_strength_thresholds():
         assert hardax.certSigIsWeak(a), a
     for a in ("sha256WithRSAEncryption", "ecdsa-with-SHA384", ""):
         assert not hardax.certSigIsWeak(a), a
+
+
+def test_certificate_audit_survives_a_missing_cryptography(monkeypatch):
+    """Every cryptography import in auditCertificates must sit inside the guard
+    that handles it being absent.
+
+    The function carried a handler for an unimportable cryptography, but the
+    warning-filter import sat one line above the try, so the ImportError was
+    raised before the handler could run. main() calls auditCertificates after
+    the full device sweep, so the whole audit died at the end with no report
+    written, and the three trust-store checks left no row at all. Now the
+    absence degrades to the UNMEASURED rows that certificateFindings already
+    produces for an unreadable store."""
+    import builtins
+    real_import = builtins.__import__
+
+    def deny(name, *a, **kw):
+        if name == "cryptography" or name.startswith("cryptography."):
+            raise ImportError("simulated: cryptography not installed")
+        return real_import(name, *a, **kw)
+
+    monkeypatch.setattr(builtins, "__import__", deny)
+    certs = hardax.auditCertificates(FakeDevice())
+    monkeypatch.undo()
+
+    assert certs == [], "a missing cryptography must yield no parsed certs, not raise"
+    rows = {r["id"]: r for r in hardax.certificateFindings(certs)}
+    for ident in ("CERT-WEAKKEY-001", "CERT-WEAKSIG-001", "CERT-EXPIRED-001"):
+        assert ident in rows, f"{ident} must still be reported, never silently dropped"
+        assert rows[ident]["status"] == "VERIFY", (
+            f"{ident} must read VERIFY when the store could not be parsed, "
+            f"not {rows[ident]['status']}")
+        assert "UNMEASURED" in rows[ident]["result"]

@@ -1,5 +1,4 @@
 # cve_indicators - 35 checks
-# Values are byte-identical to the JSON bundle this replaced.
 # Multi-line literal strings ('''...''') hold shell and regex verbatim:
 # no escaping, and what you read is what runs on the device.
 
@@ -337,7 +336,6 @@ empty_is_safe = false
 null_is_safe = false
 description = "Roll-up of the security patch level against the fix dates of the known-exploited CVEs tracked in this category. Every CVE it lists also has its own dedicated check, most of which additionally gate on the affected hardware and can therefore return NOT_AFFECTED where this roll-up cannot. It is reported at verify level so that it summarises rather than adding one more critical finding on top of the individual ones: an outdated device would otherwise raise this plus every CVE check behind it for the same underlying fact."
 remediation = "Read this as an index. Act on the individual CVE checks, which carry the per-CVE hardware gating and remediation."
-requires_manual_review = true
 
 [[checks]]
 id = "CVE-030"
